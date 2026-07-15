@@ -1,0 +1,2279 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Processador de GMs</title>
+<!-- xlsx-js-style: drop-in fork de SheetJS com suporte completo a estilos de célula (cores, fontes, bordas, alinhamento) na exportação .xlsx -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;600;700;800&display=swap');
+  :root {
+    --bg:#f0f4f8; --surface:#ffffff; --surface2:#e8eef5;
+    --accent:#2563eb; --accent2:#7c3aed; --green:#059669;
+    --red:#dc2626; --amber:#d97706; --text:#1e293b;
+    --muted:#64748b; --border:#cbd5e1;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{font-family:'Syne',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;}
+  body::before{content:'';position:fixed;top:-50%;left:-50%;width:200%;height:200%;
+    background:radial-gradient(ellipse at 20% 20%,rgba(37,99,235,.06) 0%,transparent 50%),
+               radial-gradient(ellipse at 80% 80%,rgba(124,58,237,.04) 0%,transparent 50%);
+    pointer-events:none;z-index:0;}
+  .container{position:relative;z-index:1;max-width:1300px;margin:0 auto;padding:40px 24px;}
+  header{display:flex;align-items:center;gap:16px;margin-bottom:48px;}
+  .logo{width:52px;height:52px;background:linear-gradient(135deg,var(--accent),var(--accent2));border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0;box-shadow:0 4px 16px rgba(37,99,235,.22);}
+  h1{font-size:30px;font-weight:800;letter-spacing:-.5px;color:var(--text);}
+  h1 span{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+  .subtitle{font-size:13px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-top:3px;}
+
+  .dropzone{border:2px dashed var(--border);border-radius:20px;padding:56px 40px;text-align:center;cursor:pointer;transition:all .3s;background:var(--surface);box-shadow:0 1px 6px rgba(0,0,0,.06);}
+  .dropzone:hover,.dropzone.drag-over{border-color:var(--accent);box-shadow:0 0 0 4px rgba(37,99,235,.08);}
+  .drop-icon{font-size:52px;margin-bottom:14px;display:block;}
+  .drop-title{font-size:20px;font-weight:700;margin-bottom:6px;color:var(--text);}
+  .drop-sub{font-size:13px;color:var(--muted);font-family:'JetBrains Mono',monospace;}
+  .btn-upload{display:inline-flex;align-items:center;gap:8px;margin-top:18px;padding:11px 26px;background:linear-gradient(135deg,var(--accent),var(--accent2));border:none;border-radius:10px;color:#fff;font-family:'Syne',sans-serif;font-weight:700;font-size:14px;cursor:pointer;transition:all .2s;box-shadow:0 2px 8px rgba(37,99,235,.28);}
+  .btn-upload:hover{opacity:.88;transform:translateY(-1px);}
+  input[type=file]{display:none;}
+
+  .status-bar{display:none;align-items:center;gap:12px;padding:14px 20px;background:var(--surface);border-radius:12px;margin-top:14px;border:1px solid var(--border);font-size:13px;font-family:'JetBrains Mono',monospace;box-shadow:0 1px 4px rgba(0,0,0,.05);}
+  .status-bar.show{display:flex;}
+  .status-dot{width:9px;height:9px;border-radius:50%;background:var(--accent);animation:pulse 1.4s infinite;flex-shrink:0;}
+  @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.8)}}
+  .error-box{display:none;background:rgba(220,38,38,.06);border:1px solid rgba(220,38,38,.2);border-radius:12px;padding:14px 18px;margin-top:14px;font-size:13px;color:var(--red);font-family:'JetBrains Mono',monospace;}
+  .error-box.show{display:block;}
+
+  .stats-grid{display:none;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:20px;}
+  .stats-grid.show{display:grid;}
+  .stat-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px;position:relative;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.06);}
+  .stat-card::before{content:'';position:absolute;top:0;left:0;width:3px;height:100%;border-radius:3px 0 0 3px;}
+  .stat-card.c1::before{background:var(--accent);}
+  .stat-card.c2::before{background:var(--green);}
+  .stat-card.c3::before{background:var(--red);}
+  .stat-card.c4::before{background:var(--amber);}
+  .stat-label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-family:'JetBrains Mono',monospace;margin-bottom:8px;}
+  .stat-value{font-size:32px;font-weight:800;line-height:1;}
+  .c1 .stat-value{color:var(--accent);} .c2 .stat-value{color:var(--green);} .c3 .stat-value{color:var(--red);} .c4 .stat-value{color:var(--amber);}
+
+  .chart-section{display:none;margin-top:24px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:24px;box-shadow:0 1px 4px rgba(0,0,0,.06);}
+  .chart-section.show{display:block;}
+  .chart-title{font-size:14px;font-weight:700;margin-bottom:18px;display:flex;align-items:center;gap:8px;color:var(--text);}
+  .chart-bars{display:flex;flex-direction:column;gap:8px;}
+  .bar-row{display:flex;align-items:center;gap:10px;}
+  .bar-label{font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted);width:120px;text-align:right;flex-shrink:0;}
+  .bar-track{flex:1;height:22px;background:var(--surface2);border-radius:4px;overflow:hidden;border:1px solid var(--border);}
+  .bar-fill{height:100%;border-radius:4px;transition:width .6s ease;display:flex;align-items:center;padding-left:8px;font-size:11px;font-weight:700;font-family:'JetBrains Mono',monospace;color:#fff;min-width:30px;}
+  .bar-count{font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted);width:32px;flex-shrink:0;}
+
+  .resp-section{display:none;margin-top:16px;}
+  .resp-section.show{display:block;}
+  .resp-grid{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px;}
+  .section-label{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:0;}
+  .resp-tag{display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:20px;font-size:11px;font-family:'JetBrains Mono',monospace;font-weight:600;background:var(--surface);border:1px solid var(--border);color:var(--text);}
+  .resp-tag .cnt{background:rgba(37,99,235,.1);color:var(--accent);padding:1px 6px;border-radius:10px;font-size:10px;}
+
+  .preview-section{display:none;margin-top:24px;}
+  .preview-section.show{display:block;}
+  .section-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;}
+  .section-title{font-size:14px;font-weight:700;display:flex;align-items:center;gap:10px;color:var(--text);}
+  .badge{font-size:11px;padding:3px 10px;border-radius:20px;font-family:'JetBrains Mono',monospace;font-weight:700;background:rgba(37,99,235,.1);color:var(--accent);}
+  .table-wrap{overflow-x:auto;border-radius:14px;border:1px solid var(--border);box-shadow:0 1px 4px rgba(0,0,0,.05);}
+  table{width:100%;border-collapse:collapse;font-size:11px;}
+  thead tr{background:var(--surface2);}
+  th{padding:10px 12px;text-align:left;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--accent);text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  td{padding:8px 12px;border-bottom:1px solid var(--border);color:var(--text);font-family:'JetBrains Mono',monospace;font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--surface);}
+  tbody tr:nth-child(even) td{background:var(--surface2);}
+  tbody tr:hover td{background:rgba(37,99,235,.04)!important;}
+  tr:last-child td{border-bottom:none;}
+  .pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:20px;font-size:10px;font-weight:700;white-space:nowrap;}
+  .pill-green{background:rgba(5,150,105,.1);color:var(--green);}
+  .pill-red{background:rgba(220,38,38,.1);color:var(--red);}
+  .pill-amber{background:rgba(217,119,6,.1);color:var(--amber);}
+  .pill-blue{background:rgba(37,99,235,.1);color:var(--accent);}
+  .pill-purple{background:rgba(124,58,237,.1);color:var(--accent2);}
+  .more-row td{text-align:center;color:var(--muted);padding:12px;font-style:italic;background:var(--surface)!important;}
+
+  .actions{display:none;gap:12px;margin-top:24px;flex-wrap:wrap;}
+  .actions.show{display:flex;}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:12px 26px;border-radius:12px;border:none;font-family:'Syne',sans-serif;font-weight:700;font-size:14px;cursor:pointer;transition:all .2s;}
+  .btn-primary{background:linear-gradient(135deg,var(--green),#047857);color:#fff;box-shadow:0 4px 14px rgba(5,150,105,.3);}
+  .btn-primary:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(5,150,105,.4);}
+  .btn-secondary{background:var(--surface);color:var(--text);border:1px solid var(--border);box-shadow:0 1px 3px rgba(0,0,0,.07);}
+  .btn-secondary:hover{border-color:var(--accent);color:var(--accent);}
+  .btn-word{background:linear-gradient(135deg,#1d4ed8,#1e40af);color:#fff;box-shadow:0 4px 14px rgba(29,78,216,.3);}
+  .btn-word:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(29,78,216,.4);}
+  /* E-mail: desabilitado por enquanto */
+  .btn-email{background:var(--surface2);color:var(--muted);border:1px dashed var(--border);cursor:not-allowed;opacity:.55;}
+  .btn-email:hover{transform:none;box-shadow:none;opacity:.55;}
+  /* SITRE panel */
+  .sitre-panel{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px 24px;margin-top:16px;box-shadow:0 1px 4px rgba(0,0,0,.06);}
+  .sitre-title{font-size:12px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.8px;font-family:'JetBrains Mono',monospace;margin-bottom:16px;}
+  /* 4 escalas verticais lado a lado */
+  .sitre-scales{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;}
+  .sitre-scale-card{background:var(--surface2);border:1px solid var(--border);border-radius:10px;overflow:hidden;}
+  .sitre-scale-header{padding:8px 12px;font-size:11px;font-weight:700;color:#fff;text-align:center;font-family:'JetBrains Mono',monospace;letter-spacing:.5px;}
+  .sitre-scale-header.app {background:#2563eb;}
+  .sitre-scale-header.ctx {background:#7c3aed;}
+  .sitre-scale-header.m365{background:#059669;}
+  .sitre-scale-header.inf {background:#d97706;}
+  /* Cada linha dia dentro do card */
+  .sitre-scale-row{display:flex;align-items:center;gap:6px;padding:5px 10px;border-bottom:1px solid var(--border);}
+  .sitre-scale-row:last-child{border-bottom:none;}
+  .sitre-day-badge{font-size:10px;font-weight:700;color:var(--muted);font-family:'JetBrains Mono',monospace;width:26px;flex-shrink:0;}
+  .sitre-input{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:4px 7px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:11px;outline:none;transition:border-color .2s;}
+  .sitre-input:focus{border-color:var(--accent);}
+  /* Toggle de Transferência SITRE — 1 por time (semana inteira) */
+  .sitre-transfer-btn{display:flex;align-items:center;gap:8px;margin:10px 10px 2px;padding:7px 12px;border-radius:8px;border:2px solid var(--border);background:var(--surface);cursor:pointer;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:var(--muted);transition:all .2s;width:calc(100% - 20px);}
+  .sitre-transfer-btn .dot{width:14px;height:14px;border-radius:50%;border:2px solid var(--border);flex-shrink:0;transition:all .2s;}
+  .sitre-transfer-btn.active{border-color:var(--green);color:var(--green);background:rgba(5,150,105,.06);}
+  .sitre-transfer-btn.active .dot{background:var(--green);border-color:var(--green);}
+  .sitre-transfer-btn:hover:not(.active){border-color:var(--accent);color:var(--accent);}
+  .sitre-note{font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);}
+
+  /* Email panel — mantido no DOM mas nunca visível enquanto botão está desabilitado */
+  .email-panel{display:none !important;}
+
+  /* Filter chips na prévia */
+  .filter-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:20px;font-size:11px;font-family:'JetBrains Mono',monospace;font-weight:700;background:var(--surface);border:1.5px solid var(--border);color:var(--muted);cursor:pointer;transition:all .18s;}
+  .filter-chip:hover{border-color:var(--accent);color:var(--accent);}
+  .filter-chip.active{background:rgba(37,99,235,.1);border-color:var(--accent);color:var(--accent);}
+  .filter-chip.clear-chip{border-color:var(--red);color:var(--red);background:rgba(220,38,38,.06);}
+  .filter-chip.clear-chip:hover{background:rgba(220,38,38,.12);}
+
+  /* Destaque de feriado / fim de semana na tabela */
+  tr.row-fds td { background: rgba(217,119,6,.07) !important; }
+  tr.row-fds:nth-child(even) td { background: rgba(217,119,6,.12) !important; }
+  tr.row-feriado td { background: rgba(124,58,237,.07) !important; }
+  tr.row-feriado:nth-child(even) td { background: rgba(124,58,237,.12) !important; }
+  tr.row-fds-feriado td { background: rgba(220,38,38,.08) !important; }
+  .dia-badge { font-size:10px; border-radius:4px; padding:1px 5px; font-weight:700; font-family:'JetBrains Mono',monospace; white-space:nowrap; }
+  .dia-badge-fds     { background:rgba(217,119,6,.15);  color:#92400e; }
+  .dia-badge-feriado { background:rgba(124,58,237,.12); color:#5b21b6; }
+  .dia-badge-ambos   { background:rgba(220,38,38,.12);  color:#991b1b; }
+
+  /* Reprocessar pulse briefly after click */
+  @keyframes reprocess-flash { 0%,100%{opacity:1} 50%{opacity:.4} }
+  .btn-reprocessing { animation: reprocess-flash .5s ease 2; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="logo">⚡</div>
+    <div>
+      <h1>Processador de <span>GMs</span></h1>
+      <div class="subtitle">// Comitê de Mudanças — Formatação · Duração · Responsáveis · Gráfico</div>
+    </div>
+  </header>
+
+  <!-- SITRE Schedule — 4 escalas verticais + 1 toggle de Transferência por time -->
+  <div class="sitre-panel" id="sitrePanel">
+    <div class="sitre-title">👤 Escala de Sobreaviso</div>
+    <div class="sitre-scales" style="display:none;">
+    <div class="sitre-scale-card">
+      <div class="sitre-scale-header app">Aplicação</div>
+      <button class="sitre-transfer-btn" id="sitre_tog_app" onclick="toggleSitreTeam('app',this)" title="Marcar Aplicação como time responsável pela Transferência esta semana">
+        <span class="dot"></span>Responsável pela Transferência
+      </button>
+      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Seg</span>
+        <input class="sitre-input" id="sitre_app_1" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Ter</span>
+        <input class="sitre-input" id="sitre_app_2" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Qua</span>
+        <input class="sitre-input" id="sitre_app_3" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Qui</span>
+        <input class="sitre-input" id="sitre_app_4" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Sex</span>
+        <input class="sitre-input" id="sitre_app_5" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Sáb</span>
+        <input class="sitre-input" id="sitre_app_6" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Dom</span>
+        <input class="sitre-input" id="sitre_app_0" placeholder="Nome analista">
+      </div>
+    </div>
+    <div class="sitre-scale-card">
+      <div class="sitre-scale-header ctx">Citrix</div>
+      <button class="sitre-transfer-btn" id="sitre_tog_ctx" onclick="toggleSitreTeam('ctx',this)" title="Marcar Citrix como time responsável pela Transferência esta semana">
+        <span class="dot"></span>Responsável pela Transferência
+      </button>
+      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Seg</span>
+        <input class="sitre-input" id="sitre_ctx_1" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Ter</span>
+        <input class="sitre-input" id="sitre_ctx_2" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Qua</span>
+        <input class="sitre-input" id="sitre_ctx_3" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Qui</span>
+        <input class="sitre-input" id="sitre_ctx_4" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Sex</span>
+        <input class="sitre-input" id="sitre_ctx_5" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Sáb</span>
+        <input class="sitre-input" id="sitre_ctx_6" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Dom</span>
+        <input class="sitre-input" id="sitre_ctx_0" placeholder="Nome analista">
+      </div>
+    </div>
+    <div class="sitre-scale-card">
+      <div class="sitre-scale-header m365">M365/AD</div>
+      <button class="sitre-transfer-btn" id="sitre_tog_m365" onclick="toggleSitreTeam('m365',this)" title="Marcar M365/AD como time responsável pela Transferência esta semana">
+        <span class="dot"></span>Responsável pela Transferência
+      </button>
+      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Seg</span>
+        <input class="sitre-input" id="sitre_m365_1" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Ter</span>
+        <input class="sitre-input" id="sitre_m365_2" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Qua</span>
+        <input class="sitre-input" id="sitre_m365_3" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Qui</span>
+        <input class="sitre-input" id="sitre_m365_4" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Sex</span>
+        <input class="sitre-input" id="sitre_m365_5" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Sáb</span>
+        <input class="sitre-input" id="sitre_m365_6" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Dom</span>
+        <input class="sitre-input" id="sitre_m365_0" placeholder="Nome analista">
+      </div>
+    </div>
+    <div class="sitre-scale-card">
+      <div class="sitre-scale-header inf">Infra</div>
+      <button class="sitre-transfer-btn" id="sitre_tog_inf" onclick="toggleSitreTeam('inf',this)" title="Marcar Infra como time responsável pela Transferência esta semana">
+        <span class="dot"></span>Responsável pela Transferência
+      </button>
+      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Seg</span>
+        <input class="sitre-input" id="sitre_inf_1" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Ter</span>
+        <input class="sitre-input" id="sitre_inf_2" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Qua</span>
+        <input class="sitre-input" id="sitre_inf_3" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Qui</span>
+        <input class="sitre-input" id="sitre_inf_4" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Sex</span>
+        <input class="sitre-input" id="sitre_inf_5" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Sáb</span>
+        <input class="sitre-input" id="sitre_inf_6" placeholder="Nome analista">
+      </div>      <div class="sitre-scale-row">
+        <span class="sitre-day-badge">Dom</span>
+        <input class="sitre-input" id="sitre_inf_0" placeholder="Nome analista">
+      </div>
+    </div>
+    </div>
+    <div class="sitre-note">🤖 <b>Escala automática:</b> os nomes de Aplicação, Citrix, M365/AD, Infra e o time de Transferência são preenchidos automaticamente com base na <b>Data início da semana</b>. Basta ajustar a data no topo — os campos são apenas para trocas pontuais.</div>
+    <div id="scheduleInfo" style="display:none;margin-top:12px;"></div>
+    <style>
+      .sched-card{border-radius:12px;overflow:hidden;border:1px solid rgba(148,163,184,0.25);background:linear-gradient(180deg,rgba(59,130,246,0.06),rgba(59,130,246,0.02));box-shadow:0 4px 12px rgba(15,23,42,0.06);}
+      .sched-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;background:linear-gradient(135deg,rgba(59,130,246,0.16),rgba(139,92,246,0.12));border-bottom:1px solid rgba(148,163,184,0.2);}
+      .sched-title{font-weight:700;font-size:13px;color:var(--text);display:flex;align-items:center;gap:8px;}
+      .sched-period{font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;}
+      .sched-transf{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(16,185,129,0.15);color:#059669;font-size:11px;font-weight:700;border:1px solid rgba(16,185,129,0.35);}
+      .sched-grid{display:grid;grid-template-columns:110px repeat(7,minmax(0,1fr));font-size:11px;}
+      .sched-grid > div{padding:8px 10px;border-bottom:1px solid rgba(148,163,184,0.14);border-right:1px solid rgba(148,163,184,0.10);}
+      .sched-grid > div:nth-child(8n){border-right:none;}
+      .sched-grid .sh-corner,.sched-grid .sh-day{background:rgba(148,163,184,0.10);font-weight:700;text-align:center;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;font-size:10px;}
+      .sched-grid .sh-team{font-weight:700;color:var(--text);background:rgba(148,163,184,0.06);display:flex;align-items:center;gap:6px;}
+      .sched-grid .sh-cell{color:var(--text);}
+      .sched-grid .sh-empty{color:var(--muted);opacity:.5;}
+      .sched-grid .sh-today{background:rgba(59,130,246,0.15)!important;box-shadow:inset 0 0 0 2px rgba(59,130,246,0.55);font-weight:700;}
+      .sched-grid .sh-transf{position:relative;}
+      .sched-grid .sh-transf::after{content:"↔";position:absolute;top:2px;right:6px;font-size:12px;color:#10b981;font-weight:900;}
+      .sched-dot{width:8px;height:8px;border-radius:50%;display:inline-block;}
+      .sched-empty{padding:14px;text-align:center;color:#dc2626;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:12px;font-size:12px;}
+    </style>
+  </div>
+
+
+
+  <div class="dropzone" id="dropzone">
+    <span class="drop-icon">📊</span>
+    <div class="drop-title">Arraste a planilha de GMs aqui</div>
+    <div class="drop-sub">Formatos: .xlsx · .xls · .csv</div>
+    <button class="btn-upload" onclick="document.getElementById('fileInput').click()">📁 Selecionar arquivo</button>
+    <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+  </div>
+
+  <div class="dropzone" id="dropzoneResp" style="margin-top:14px;padding:28px 24px;">
+    <span class="drop-icon" style="font-size:36px;">👥</span>
+    <div class="drop-title" style="font-size:16px;">Planilha de Responsáveis (opcional)</div>
+    <div class="drop-sub">Colunas: <b>Login</b> · <b>Nome Completo</b> · <b>Time</b></div>
+    <button class="btn-upload" style="padding:8px 18px;font-size:12px;" onclick="event.stopPropagation();document.getElementById('fileInputResp').click()">📁 Selecionar planilha de responsáveis</button>
+    <input type="file" id="fileInputResp" accept=".xlsx,.xls,.csv">
+    <div id="respFileStatus" style="margin-top:10px;font-size:12px;font-family:'JetBrains Mono',monospace;color:var(--muted);"></div>
+  </div>
+
+
+  <div class="status-bar" id="statusBar">
+    <div class="status-dot" id="statusDot"></div>
+    <span id="statusText">Processando...</span>
+  </div>
+  <div class="error-box" id="errorBox"></div>
+
+  <div class="stats-grid" id="statsGrid">
+    <div class="stat-card c1"><div class="stat-label">Total lidas</div><div class="stat-value" id="cTotal">0</div></div>
+    <div class="stat-card c2"><div class="stat-label">Exportadas</div><div class="stat-value" id="cExport">0</div></div>
+    <div class="stat-card c3"><div class="stat-label">Canceladas</div><div class="stat-value" id="cCancel">0</div></div>
+    <div class="stat-card c4"><div class="stat-label">Sem responsável</div><div class="stat-value" id="cNoResp">0</div></div>
+  </div>
+
+  <div class="chart-section" id="chartSection">
+    <div class="chart-title">📊 GMs por Time Responsável</div>
+    <div class="chart-bars" id="chartBars"></div>
+  </div>
+
+  <div class="resp-section" id="respSection">
+    <div class="section-label">Combinações de Responsável</div>
+    <div class="resp-grid" id="respGrid"></div>
+  </div>
+
+  <div class="resp-section" id="paBanner" style="margin-top:12px;">
+    <div class="resp-grid"></div>
+  </div>
+
+  <div class="preview-section" id="previewSection">
+    <div class="section-header">
+      <div class="section-title">📋 Prévia <span class="badge" id="badgeCount">0 registros</span></div>
+      <div id="filterBar" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"></div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Nº GM</th><th>Assunto</th><th>Descrição</th><th>Solicitante</th>
+            <th>Resp.Técnico</th><th>Contato</th><th>Data Solic.</th>
+            <th>Prev.Início</th><th>Prev.Fim</th><th>Duração</th>
+            <th>Situação</th><th>Categoria</th><th>Responsável</th>
+            <th>Obs. Técnicas</th>
+            <th>Sistemas</th><th>Demanda</th><th>Agrupamento</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="actions" id="actions">
+    <button class="btn btn-primary" onclick="downloadResult()">⬇️ Baixar planilha (.xlsx)</button>
+    <button class="btn btn-word" onclick="downloadWord()">📄 Baixar Ata (.docx)</button>
+    <button class="btn btn-email" title="Em breve — funcionalidade de e-mail em desenvolvimento">✉️ E-mail de GMs (em breve)</button>
+    <button class="btn btn-secondary" id="btnReprocess" onclick="reprocessar()" title="Reaplica as configurações de escala e semana de referência sem precisar reupar o arquivo">🔄 Reprocessar</button>
+    <button class="btn btn-secondary" onclick="resetApp()">↩️ Nova planilha</button>
+  </div>
+
+  <!-- ═══ EMAIL PANEL ═══ -->
+  <div class="email-panel" id="emailPanel">
+    <div class="email-panel-header">
+      <div class="email-panel-title">✉️ Template de E-mail — GMs da Semana</div>
+      <button class="btn btn-secondary" style="padding:7px 16px;font-size:12px;" onclick="generateEmailPreview()">🔄 Atualizar prévia</button>
+    </div>
+
+    <!-- Basic fields -->
+    <div class="email-fields">
+      <div class="field-group">
+        <div class="field-label">Data do envio (ex: segunda-feira, 16/03/2026)</div>
+        <input class="field-input" id="ef_dataEnvio" placeholder="ex: segunda-feira, 16/03/2026">
+      </div>
+      <div class="field-group">
+        <div class="field-label">Período da semana (ex: 17/03 até 24/03)</div>
+        <input class="field-input" id="ef_periodo" placeholder="ex: 17/03 até 24/03">
+      </div>
+      <div class="field-group">
+        <div class="field-label">Analista Aplicação (Transferência)</div>
+        <input class="field-input" id="ef_analistaApp" placeholder="ex: Emmanuel Mendes">
+      </div>
+      <div class="field-group">
+        <div class="field-label">Analista M365/AD</div>
+        <input class="field-input" id="ef_analistaM365" placeholder="ex: Rogerio Santos">
+      </div>
+      <div class="field-group">
+        <div class="field-label">Analista Citrix</div>
+        <input class="field-input" id="ef_analistaCitrix" placeholder="ex: Thiago Batista">
+      </div>
+    </div>
+
+    <!-- Sobreaviso Infraestrutura rows -->
+    <div class="sob-section">
+      <div class="sob-title">📅 Sobreavisos — Infraestrutura (turnos da semana)</div>
+      <div class="sob-rows" id="sobRows"></div>
+      <button class="btn btn-secondary" style="margin-top:10px;padding:7px 16px;font-size:12px;" onclick="addSobRow()">+ Adicionar turno</button>
+    </div>
+
+    <!-- Preview -->
+    <div class="email-preview-wrap">
+      <div class="email-preview-label">Prévia do corpo do e-mail</div>
+      <div class="email-preview" id="emailPreview">Preencha os campos acima e clique em "Atualizar prévia"...</div>
+      <div class="email-actions">
+        <button class="btn btn-email" onclick="downloadEmailTxt()">⬇️ Baixar .txt</button>
+        <button class="btn btn-secondary" onclick="copyEmail()">📋 Copiar texto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Semana de referência — ancora o mês correto para correção de datas -->
+  <div class="sitre-panel" id="weekPanel" style="margin-bottom:14px;">
+    <div class="sitre-title">📅 Semana de Referência das GMs</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;align-items:end;">
+      <div>
+        <div class="sitre-note" style="margin:0 0 6px;border:none;padding:0;font-weight:700;color:var(--text);">Data início da semana</div>
+        <input type="date" id="semanaIni" class="sitre-input" style="text-align:left;padding:8px 10px;border-radius:8px;width:100%;">
+      </div>
+      <div>
+        <div class="sitre-note" style="margin:0 0 6px;border:none;padding:0;font-weight:700;color:var(--text);">Data fim da semana</div>
+        <input type="date" id="semanaFim" class="sitre-input" style="text-align:left;padding:8px 10px;border-radius:8px;width:100%;">
+      </div>
+      <div style="padding-bottom:1px;">
+        <div class="sitre-note" style="margin:0 0 6px;border:none;padding:0;color:var(--muted);">Usado para corrigir mês/dia invertido nas datas da planilha. Preencha antes de carregar o arquivo.</div>
+      </div>
+    </div>
+    <div id="weekDetected" style="display:none;margin-top:10px;font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--green);"></div>
+  </div>
+
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════
+// COLUMN DEFINITIONS
+// noExport = visible in preview but excluded from xlsx download
+// ═══════════════════════════════════════════════════════════════════
+const FINAL_COLS = [
+  { src:'n_mudanca',                   out:'Número GM' },
+  { src:'assunto',                     out:'Assunto' },
+  { src:'descricao',                   out:'Descrição',        noExport:true },
+  { src:'solicitante',                 out:'Solicitante',      noExport:true },
+  { src:'responsavel_tecnico',         out:'Resp. Técnico' },
+  { src:'contato_responsavel_tecnico', out:'Contato' },
+  { src:'data_solicitacao',            out:'Data Solicitação' },
+  { src:'previsao_implantacao_inicio', out:'Prev. Início' },
+  { src:'previsao_implantacao_fim',    out:'Prev. Fim' },
+  { src:'_duracao',                    out:'Duração' },
+  { src:'situacao',                    out:'Situação' },
+  { src:'categoria',                   out:'Categoria' },
+  { src:'_responsavel',                out:'Responsável' },
+  { src:'sistemas',                    out:'Sistemas' },
+  { src:'demandas',                    out:'Demanda',           noExport:true },
+  { src:'agrupamento',                 out:'Agrupamento',       noExport:true },
+  { src:'_pre_aprovacao',              out:'Observações Técnicas' }, // ÚLTIMA coluna exportada
+  { src:'duracao_prevista',            out:'_durPrev',          noExport:true, hidden:true },
+  { src:'prioridade',                  out:'_prioridade',       noExport:true, hidden:true },
+];
+
+// ═══════════════════════════════════════════════════════════════════
+// RESPONSIBILITY ENGINE
+// ═══════════════════════════════════════════════════════════════════
+const TEAM_ORDER = ['Aplicação','Transferência','BI','Sist.Terceiros','Citrix',
+                    'Teccom','Infra','Cloud','Redes','Segurança','OT','Banco'];
+
+// Individual team colours for bar chart
+const TEAM_COLORS = {
+  'Aplicação':'#3b82f6','Transferência':'#8b5cf6','BI':'#06b6d4',
+  'Sist.Terceiros':'#64748b','Citrix':'#f59e0b','Teccom':'#ec4899',
+  'Infra':'#6366f1','Cloud':'#22d3ee','Redes':'#10b981',
+  'Segurança':'#ef4444','OT':'#f97316','Banco':'#84cc16','—':'#475569',
+};
+
+function respFromSistema(raw) {
+  const t = new Set();
+  const s = String(raw||'').toLowerCase();
+  if (!s || s==='nan') return t;
+
+  if (/\bbi\b/.test(s))                                              t.add('BI');
+  if (/sofarfat/.test(s))                                           { t.add('Aplicação'); t.add('Transferência'); }
+  if (/api atendimento|site reenergisa|aplicação web|aplicacao web/.test(s)) t.add('Aplicação');
+  if (/web service/.test(s))                                         t.add('Aplicação');
+  if (/serviço do windows/.test(s) && !/sofarfat/.test(s))          t.add('Transferência');
+  if (/aplicação cliente\/servidor|aplicacao cliente\/servidor/.test(s)) t.add('Transferência');
+  if (/aplicativos de terceiros\/outros/.test(s) && !t.has('BI'))   t.add('Sist.Terceiros');
+
+  // ── Special systems ──────────────────────────────────────────────
+  if (/rm totvs/.test(s))        { t.add('Aplicação'); t.add('Citrix'); t.add('Banco'); }
+  if (/\bsgm\b/.test(s))         { t.add('Aplicação'); t.add('Citrix'); t.add('Banco'); t.add('Teccom'); }
+
+  return t;
+}
+
+function respFromAgrupamento(raw) {
+  const t = new Set();
+  const s = String(raw||'').toLowerCase().trim();
+  if (!s || s==='nan') return t;
+
+  const rules = [
+    [/físicas.*telecom|telecom.*físicas|testes de contingência|configurações lógicas.*telecom/, 'Redes'],
+    [/ajustes ambientes cloud/,                                   'Cloud'],
+    [/ajustes ambientes físicos|hw.*virtualiz|virtualiz.*backup/, 'Infra'],
+    [/ajustes de configurações de sw e aplicações|ambiente call center/, 'Aplicação'],
+    [/ajustes ambientes de segurança|atualização de patchs/,      'Segurança'],
+    [/ajustes ambientes ot e adms/,                               'OT'],
+    [/ajustes de configurações de banco de dados/,                'Banco'],
+  ];
+  for (const [re, team] of rules) if (re.test(s)) t.add(team);
+  return t;
+}
+
+function respFromDescricao(raw, existing) {
+  const t = new Set();
+  const s = String(raw||'').toLowerCase();
+  if (!s || s==='nan') return t;
+
+  if (/sobreaviso/.test(s) && !existing.has('Sobreaviso'))              t.add('Transferência');
+  if (/tabela|procedure|\bproc\b|etl|dw[a-z]|\bbanco\b|schema|trigger|\bview\b/.test(s) && !existing.has('Banco')) t.add('Banco');
+  if (/switch|roteador|fibra|telecom|rede\b|vlan|\bacl\b/.test(s) && !existing.has('Redes'))                       t.add('Redes');
+  if (/vulnerabilidade|firewall|certificado ssl/.test(s) && !existing.has('Segurança'))                            t.add('Segurança');
+  if (existing.size === 0 && t.size === 0 &&
+      /\baplicação\b|\brotina\b|\bserviço\b|\bapi\b|\bsistema\b/.test(s)) t.add('Aplicação');
+  return t;
+}
+
+function computeResponsavel(row) {
+  const t1 = respFromSistema(row['sistemas']);
+  const t2 = respFromAgrupamento(row['agrupamento']);
+  const sf  = new Set([...t1, ...t2]);
+  const t3  = respFromDescricao(row['descricao'], sf);
+  const all = new Set([...sf, ...t3]);
+  if (all.size === 0) return '—';
+  const ordered = TEAM_ORDER.filter(t => all.has(t));
+  [...all].filter(t => !TEAM_ORDER.includes(t)).sort().forEach(t => ordered.push(t));
+  return ordered.join(' + ');
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// PRÉ-APROVAÇÃO ENGINE
+// Baseado nos critérios do documento de Hard Stops e Score de Risco.
+// Retorna um objeto { verdict, score, label, motivos }
+// ═══════════════════════════════════════════════════════════════════
+
+// Sistemas de alto risco — aumentam score
+const HIGH_RISK_SYSTEMS = [
+  'kafka','auth','autenticação','autenticacao','f5','api gateway','apigateway',
+  'ldap','active directory','firewall','citrix','exchange','oracle','exadata',
+  'kubernetes','openshift','eks','dns','dhcp','vpn','scada','adms',
+];
+
+// Sistemas críticos — nível máximo de risco
+const CRITICAL_SYSTEMS = [
+  'kafka','firewall','ldap','active directory','oracle','exadata','scada','adms',
+];
+
+// Palavras que indicam rollback presente
+const ROLLBACK_KW = [
+  'rollback','reversão','reversao','reverter','restaurar','plano de retorno',
+  'retorno','desfazer','desfaz','undo','volta para','backup antes',
+];
+
+// Palavras que indicam teste/homologação
+const TEST_KW = [
+  'homolog','teste','testes','testado','testada','validado','validada',
+  'validação','validacao','evidência','evidencia','hml','aprovado em hml',
+  'ambiente de homologação','certificado em','passou nos testes',
+];
+
+// Palavras que indicam impacto mapeado
+const IMPACT_KW = [
+  'impacto','usuários afetados','usuarios afetados','área impactada',
+  'indisponibilidade','interrupção','interrupcao','downtime','janela de impacto',
+  'sistemas dependentes','serviços afetados',
+];
+
+// Palavras que indicam comunicação planejada
+const COMM_KW = [
+  'comunicado','comunicação','comunicacao','notificado','notificados',
+  'aviso','avisado','stakeholder','área notificada','comunicar',
+];
+
+// Reformulado: gera apenas observações sucintas e relevantes (formato em tópicos).
+// NÃO emite mais veredicto (bloqueada/liberada/aprovada/reprovada) — apenas apoio analítico.
+// Regras:
+//  • Sem menção a fallback (não validável com os dados disponíveis).
+//  • Sem redundância (uma única linha por tópico — ex.: duração consolidada).
+//  • Apenas tópicos relevantes.
+function computePreAprovacao(row) {
+  const sistemas = String(row['sistemas']    || '').toLowerCase();
+  const demanda  = String(row['demandas']    || '').toLowerCase();
+  const categ    = String(row['categoria']   || '').toLowerCase();
+  const durPrev  = parseFloat(String(row['duracao_prevista'] || '0').replace(',','.')) || 0;
+  const iniRaw   = row['previsao_implantacao_inicio'];
+  const fimRaw   = row['previsao_implantacao_fim'];
+  const iniDate  = parseDateFixed(iniRaw);
+  const fimDate  = parseDateFixed(fimRaw);
+
+  const obs = [];
+
+  // ── Duração da janela (consolidada — uma única linha) ──────────
+  // Prioriza duração real (fim - início); usa duracao_prevista declarada como fallback.
+  let durH = null;
+  if (iniDate && fimDate) {
+    durH = (fimDate - iniDate) / 3600000;
+  } else if (durPrev > 0) {
+    durH = durPrev;
+  }
+  if (durH !== null && durH >= 10) {
+    const fmt = durH % 1 === 0 ? durH.toFixed(0) : durH.toFixed(1);
+    obs.push(`Execução prevista de ${fmt} horas`);
+  }
+
+  // ── Início em horário comercial ────────────────────────────────
+  if (iniDate) {
+    const h = iniDate.getUTCHours();
+    if (h >= 8 && h < 18) {
+      obs.push(`Início em horário comercial (${String(h).padStart(2,'0')}h)`);
+    }
+  }
+
+  // ── Validação contra Escala Fixa de Execução ──────────────────
+  if (iniDate) {
+    const alertaEscala = validarEscala(sistemas, iniDate);
+    if (alertaEscala) obs.push(alertaEscala);
+  }
+
+  // ── Sistemas críticos / alto risco ────────────────────────────
+  const foundCritical = CRITICAL_SYSTEMS.filter(s => sistemas.includes(s));
+  const foundHighRisk = HIGH_RISK_SYSTEMS.filter(s => sistemas.includes(s) && !foundCritical.includes(s));
+  if (foundCritical.length > 0) {
+    obs.push(`Sistema crítico envolvido: ${foundCritical.join(', ')}`);
+  } else if (foundHighRisk.length > 0) {
+    obs.push(`Sistema de alto risco: ${foundHighRisk.join(', ')}`);
+  }
+
+  // ── Categoria sensível ─────────────────────────────────────────
+  if (categ.includes('infraestrutura') || categ.includes('banco de dados')) {
+    obs.push('Categoria de infraestrutura ou banco de dados');
+  }
+
+  // ── Demanda corretiva ──────────────────────────────────────────
+  if (demanda.startsWith('corretiva')) {
+    obs.push('Demanda corretiva');
+  }
+
+  // ── Deploy de aplicação ultrapassando meia-noite ──────────────
+  const isAppTeam = computeResponsavel(row).toLowerCase().includes('aplicação');
+  const isDeploySystem = /aplicação web|aplicacao web|web service|aplicação cliente\/servidor|aplicacao cliente\/servidor/i.test(sistemas);
+  if (isAppTeam && isDeploySystem && iniDate && fimDate) {
+    const iniDay = Date.UTC(iniDate.getUTCFullYear(), iniDate.getUTCMonth(), iniDate.getUTCDate());
+    const fimDay = Date.UTC(fimDate.getUTCFullYear(), fimDate.getUTCMonth(), fimDate.getUTCDate());
+    if (fimDay > iniDay) {
+      obs.push('Deploy de aplicação ultrapassa a meia-noite do dia de início');
+    }
+  }
+
+  const text = obs.length ? obs.map(o => '• ' + o).join('\n') : '';
+
+  // Estrutura mantida por compatibilidade com chamadores existentes,
+  // mas sem veredicto classificatório (verdict/label/score zerados).
+  return {
+    verdict: obs.length ? 'OBS' : '',
+    label:   '',
+    color:   '',
+    score:   0,
+    count:   obs.length,
+    text,
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// DURATION  (returns "Xh YYm" or "—")
+// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// DATE ENGINE
+// O sistema SIGMD exporta datas com mês e dia invertidos (MM/DD em
+// vez de DD/MM). A correção é feita aqui, na raiz, para que tanto
+// a formatação exibida quanto o cálculo de duração sejam corretos.
+// ═══════════════════════════════════════════════════════════════════
+
+/**
+ * Lê qualquer valor de data vindo do xlsx e devolve um objeto Date
+ * já com dia e mês CORRIGIDOS (troca mês↔dia conforme exportação SIGMD).
+ *
+ * Formatos aceitos:
+ *  - number  → serial do Excel (ex: 45972.833...)
+ *  - string  → "YYYY-MM-DD HH:MM" ou "YYYY-MM-DDTHH:MM"
+ *  - Date    → passado direto
+ */
+/**
+ * ENGINE DE DATAS — Correção por Semana de Referência
+ *
+ * O usuário informa as datas de início e fim da semana de GMs.
+ * Isso define o MÊS esperado. Se a data extraída da planilha
+ * tiver mês diferente do esperado (mês trocado com dia), o sistema
+ * inverte automaticamente para corrigir.
+ *
+ * Exemplo: semana de referência = 07/04/2026 a 11/04/2026
+ *   Planilha retorna 2026-09-04 (mês=09, dia=04)
+ *   Mês esperado = 04 (abril) → mês=09 ≠ 04 → swap → mês=04, dia=09 ✓
+ *
+ * Se nenhuma semana de referência for informada, usa heurística
+ * de dias úteis como fallback.
+ */
+
+// Mês e ano esperados (definidos pela semana de referência)
+let _refMonth = 0;  // 1-12, 0 = não definido
+let _refYear  = 0;
+
+function setWeekReference(iniStr, fimStr) {
+  // iniStr e fimStr no formato "YYYY-MM-DD" (do input type=date)
+  if (!iniStr) { _refMonth = 0; _refYear = 0; return; }
+  const m = iniStr.match(/^(\d{4})-(\d{2})/);
+  if (m) { _refYear = parseInt(m[1]); _refMonth = parseInt(m[2]); }
+}
+
+function parseDateFixed(v) {
+  if (v === '' || v === null || v === undefined) return null;
+
+  let year, month, day, hour = 0, min = 0;
+
+  if (typeof v === 'number') {
+    // Serial numérico do Excel
+    const ms = Math.round((v - 25569) * 86400 * 1000);
+    const d  = new Date(ms);
+    year  = d.getUTCFullYear();
+    // Serials SIGMD: mês e dia sempre invertidos
+    month = d.getUTCDate();
+    day   = d.getUTCMonth() + 1;
+    hour  = d.getUTCHours();
+    min   = d.getUTCMinutes();
+  } else if (v instanceof Date || (typeof v === 'object' && v !== null && typeof v.getMonth === 'function')) {
+    // JS Date object entregue pelo SheetJS (células tipo 'd')
+    // O SheetJS armazena datas como UTC — usamos métodos UTC para extrair
+    // PORÉM o SIGMD inverte mês e dia, então aplicamos a mesma lógica de swap
+    const rawM = v.getUTCMonth() + 1; // "mês" conforme lido (pode ser dia real)
+    const rawD = v.getUTCDate();       // "dia" conforme lido (pode ser mês real)
+    year = v.getUTCFullYear();
+    hour = v.getUTCHours();
+    min  = v.getUTCMinutes();
+    // Aplica a mesma lógica de semana de referência
+    if (rawM > 12) {
+      day = rawM; month = rawD; // rawM é dia
+    } else if (rawD > 12) {
+      month = rawM; day = rawD; // rawD é dia, sem swap
+    } else if (_refMonth > 0) {
+      if (rawM === _refMonth) {
+        month = rawM; day = rawD; // sem swap
+      } else if (rawD === _refMonth) {
+        month = rawD; day = rawM; // swap
+      } else {
+        month = rawD; day = rawM; // fallback: swap (SIGMD legado)
+      }
+    } else {
+      // Sem referência: swap (SIGMD legado como padrão)
+      month = rawD; day = rawM;
+    }
+  } else {
+    // String — tenta ISO YYYY-MM-DD HH:MM ou outros formatos
+    const s = String(v).trim();
+    // Tenta ISO
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    if (!m) {
+      // Tenta formato DD/MM/YYYY HH:MM (já formatado)
+      const m2 = s.match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})/);
+      if (m2) {
+        // Já está no formato correto DD/MM/YYYY — não precisa de swap
+        day = parseInt(m2[1]); month = parseInt(m2[2]);
+        year = parseInt(m2[3]); hour = parseInt(m2[4]); min = parseInt(m2[5]);
+        if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+        return new Date(Date.UTC(year, month - 1, day, hour, min));
+      }
+      return null;
+    }
+    year = parseInt(m[1]);
+    const p2 = parseInt(m[2]);
+    const p3 = parseInt(m[3]);
+    hour = parseInt(m[4]);
+    min  = parseInt(m[5]);
+
+    if (p2 > 12) {
+      day = p2; month = p3;
+    } else if (p3 > 12) {
+      month = p2; day = p3;
+    } else if (_refMonth > 0) {
+      if (p2 === _refMonth) {
+        month = p2; day = p3;
+      } else if (p3 === _refMonth) {
+        month = p3; day = p2;
+      } else {
+        month = p3; day = p2; // fallback swap
+      }
+    } else {
+      month = p3; day = p2; // SIGMD legado
+    }
+  }
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return new Date(Date.UTC(year, month - 1, day, hour, min));
+}
+
+/** Formata Date → "DD/MM/AAAA HH:MM" */
+function dateToStr(d) {
+  if (!d) return '';
+  const dd = String(d.getUTCDate()).padStart(2,'0');
+  const mm = String(d.getUTCMonth()+1).padStart(2,'0');
+  const yy = d.getUTCFullYear();
+  const hh = String(d.getUTCHours()).padStart(2,'0');
+  const mi = String(d.getUTCMinutes()).padStart(2,'0');
+  return `${dd}/${mm}/${yy} ${hh}:${mi}`;
+}
+
+function fmtDate(v) { return dateToStr(parseDateFixed(v)); }
+
+function computeDuracao(iniRaw, fimRaw) {
+  const ini = parseDateFixed(iniRaw);
+  const fim = parseDateFixed(fimRaw);
+  if (!ini || !fim) return '—';
+  const diffMin = Math.round((fim - ini) / 60000);
+  if (diffMin <= 0) return '—';
+  const h = Math.floor(diffMin / 60);
+  const m = diffMin % 60;
+  return m === 0 ? `${h}h` : `${h}h ${String(m).padStart(2,'0')}m`;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// ESCALA FIXA DE EXECUÇÃO — Middleware
+// 0=Dom,1=Seg,2=Ter,3=Qua,4=Qui,5=Sex,6=Sáb  (getUTCDay())
+// ═══════════════════════════════════════════════════════════════════
+const ESCALA = [
+  // [keywords_sistema, dias_permitidos, nome_dias]
+  { kw:['azure devops','appsettings'],                             dias:[1,2,5], nome:'segunda, terça ou sexta' },
+  { kw:['rabbitmq','proton','attendance'],                         dias:[2],     nome:'terça' },
+  { kw:['websijur','web sijur'],                                   dias:[2,3],   nome:'terça ou quarta' },
+  { kw:['rm totvs','rm-totvs'],                                    dias:[3,4],   nome:'quarta ou quinta' },
+  { kw:['sgm'],                                                    dias:[2,3,4], nome:'terça, quarta ou quinta' },
+  { kw:['ahm','thm'],                                              dias:[2,3,4], nome:'terça, quarta ou quinta' },
+  { kw:['sensedia'],                                               dias:[3,4],   nome:'quarta ou quinta' },
+  { kw:['datagas','papercut','ppm'],                               dias:[3],     nome:'quarta' },
+  { kw:['f5','dns','domínio','dominios','control-m','smtp'],       dias:[4],     nome:'quinta' },
+  { kw:['powerbuilder','aplicação cliente/servidor','aplicacao cliente/servidor'], dias:[2], nome:'terça' },
+  { kw:['aplicativos de terceiros','terceiros/outros'],            dias:[2],     nome:'terça' },
+];
+
+const DIAS_PT = ['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+
+function validarEscala(sistemas, iniDate) {
+  if (!iniDate || !sistemas || sistemas === 'nan') return null;
+  const sis = sistemas.toLowerCase();
+  const diaSemana = iniDate.getUTCDay(); // 0=Dom … 6=Sáb
+
+  for (const regra of ESCALA) {
+    if (regra.kw.some(k => sis.includes(k))) {
+      if (!regra.dias.includes(diaSemana)) {
+        return `Sistema "${regra.kw[0]}" está na escala de ${regra.nome}. ` +
+               `Esta GM está programada para ${DIAS_PT[diaSemana]}. ` +
+               `Recomenda-se ajuste para ${regra.nome}.`;
+      }
+    }
+  }
+  return null; // dentro da escala
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// STATUS HELPERS
+// ═══════════════════════════════════════════════════════════════════
+const isCancelled = s => /cancelad/i.test(s||'');
+function pillFor(s) {
+  if (!s) return `<span class="pill pill-amber">—</span>`;
+  if (/comit[êe]/i.test(s)||/aprovac/i.test(s)) return `<span class="pill pill-green">✓ Comitê</span>`;
+  if (isCancelled(s)) return `<span class="pill pill-red">✗ Cancelada</span>`;
+  return `<span class="pill pill-amber">${esc(s)}</span>`;
+}
+function pillResp(s) {
+  if (!s || s==='—') return `<span class="pill pill-amber">—</span>`;
+  return s.includes('+')
+    ? `<span class="pill pill-purple">${esc(s)}</span>`
+    : `<span class="pill pill-blue">${esc(s)}</span>`;
+}
+function esc(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// FERIADOS NACIONAIS BRASIL (fixos + móveis 2025-2027)
+// ═══════════════════════════════════════════════════════════════════
+const FERIADOS = new Set([
+  // 2025
+  '01/01/2025','03/03/2025','04/03/2025','18/04/2025','19/04/2025','20/04/2025',
+  '21/04/2025','01/05/2025','19/06/2025','07/09/2025','12/10/2025','02/11/2025',
+  '15/11/2025','20/11/2025','24/12/2025','25/12/2025','31/12/2025',
+  // 2026
+  '01/01/2026','16/02/2026','17/02/2026','03/04/2026','04/04/2026','05/04/2026',
+  '21/04/2026','01/05/2026','04/06/2026','07/09/2026','12/10/2026','02/11/2026',
+  '15/11/2026','20/11/2026','24/12/2026','25/12/2026','31/12/2026',
+  // 2027
+  '01/01/2027','08/02/2027','09/02/2027','26/03/2027','02/04/2027','21/04/2027',
+  '01/05/2027','24/06/2027','07/09/2027','12/10/2027','02/11/2027','15/11/2027',
+  '20/11/2027','24/12/2027','25/12/2027','31/12/2027',
+]);
+
+function isFeriado(d) {
+  if (!d) return false;
+  const dd = String(d.getUTCDate()).padStart(2,'0');
+  const mm = String(d.getUTCMonth()+1).padStart(2,'0');
+  const yy = d.getUTCFullYear();
+  return FERIADOS.has(`${dd}/${mm}/${yy}`);
+}
+
+function isWeekend(d) {
+  if (!d) return false;
+  const day = d.getUTCDay();
+  return day === 0 || day === 6;
+}
+
+function observacaoDia(d) {
+  if (!d) return '';
+  const fe = isFeriado(d);
+  const we = isWeekend(d);
+  if (fe && we) return '⚠️ Feriado + Final de Semana';
+  if (fe) return '📅 Feriado Nacional';
+  if (we) return '🗓️ Final de Semana';
+  return '';
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// CRIVO DE SOLICITANTE
+// ═══════════════════════════════════════════════════════════════════
+// Logins válidos: maiúsculos, alfanumérico, 3-12 chars
+// Inválidos: vazio, só números, palavras genéricas
+const SOLICITANTE_INVALIDOS = new Set([
+  'nan','n/a','na','none','null','','admin','sistema','user','teste','test',
+  'desconhecido','indefinido','outros','outro',
+]);
+
+function validarSolicitante(v) {
+  const s = String(v||'').trim();
+  if (!s || SOLICITANTE_INVALIDOS.has(s.toLowerCase())) {
+    return { ok:false, msg:'⚠️ Solicitante vazio ou inválido' };
+  }
+  if (/^\d+$/.test(s)) {
+    return { ok:false, msg:'⚠️ Solicitante parece número (possível erro)' };
+  }
+  if (s.length < 2) {
+    return { ok:false, msg:'⚠️ Solicitante muito curto' };
+  }
+  return { ok:true, msg:'' };
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// ESCALA SITRE — 4 times × 7 dias
+// SITRE_ESCALA[team][day] = { nome }      → analista do dia
+// SITRE_TRANSFER[team]    = true/false    → time responsável pela Transferência
+//
+// Regra: "Transferência: Nome" aparece na coluna Responsável SOMENTE quando:
+//   1. O time está marcado como responsável da Transferência (toggle ativo)
+//   2. A GM contém aquele time no campo Responsável
+//   3. Há analista preenchido para aquele time naquele dia da semana
+// ═══════════════════════════════════════════════════════════════════
+let SITRE_ESCALA    = { app:{}, ctx:{}, m365:{}, inf:{} };
+let SITRE_TRANSFER  = { app:false, ctx:false, m365:false, inf:false };
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ESCALA DE SOBREAVISO — Mapa diário (auto do arquivo oficial)
+// ═════════════════════════════════════════════════════════════════════════════
+const SCHEDULE_DAILY = {"2025-12-30":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"m365"},"2025-12-31":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365"},"2026-01-01":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Antonio Roberto"},"2026-01-02":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Thiago Fonseca","t":"m365","i":"Antonio Roberto"},"2026-01-03":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Thiago Fonseca","t":"m365","i":"Antonio Roberto"},"2026-01-04":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Thiago Fonseca","t":"m365","i":"Antonio Roberto"},"2026-01-05":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Thiago Fonseca","t":"app","i":"Carlos Aquino"},"2026-01-06":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Carlos Aquino"},"2026-01-07":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Carlos Aquino"},"2026-01-08":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Carlos Aquino"},"2026-01-09":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Carlos Aquino"},"2026-01-10":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rafael Mochinsky","t":"app","i":"Carlos Aquino"},"2026-01-11":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rafael Mochinsky","t":"app","i":"Carlos Aquino"},"2026-01-12":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rafael Mochinsky","t":"app","i":"Luciano"},"2026-01-13":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"John Anderson"},"2026-01-14":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-01-15":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"John Anderson"},"2026-01-16":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-01-17":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-01-18":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-01-19":{"a":"Vinícius Peçanha","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"John Anderson"},"2026-01-20":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"John Anderson"},"2026-01-21":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Luciano"},"2026-01-22":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"John Anderson"},"2026-01-23":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Luciano"},"2026-01-24":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"John Anderson"},"2026-01-25":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"John Anderson"},"2026-01-26":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Matheus Sant Ana"},"2026-01-27":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Matheus Sant Ana"},"2026-01-28":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Matheus Sant Ana"},"2026-01-29":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Matheus Sant Ana"},"2026-01-30":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Matheus Sant Ana"},"2026-01-31":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Matheus Sant Ana"},"2026-02-01":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Matheus Sant Ana"},"2026-02-02":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Andre"},"2026-02-03":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"ctx","i":"Carlos Andre"},"2026-02-04":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"ctx","i":"Carlos Andre"},"2026-02-05":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"ctx","i":"Carlos Andre"},"2026-02-06":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"ctx","i":"Carlos Andre"},"2026-02-07":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"ctx","i":"Carlos Andre"},"2026-02-08":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"ctx","i":"Carlos Andre"},"2026-02-09":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Antonio Roberto"},"2026-02-10":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Antonio Roberto"},"2026-02-11":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Antonio Roberto"},"2026-02-12":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Antonio Roberto"},"2026-02-13":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Antonio Roberto"},"2026-02-14":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Antonio Roberto"},"2026-02-15":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Antonio Roberto"},"2026-02-16":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Carlos Aquino"},"2026-02-17":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Aquino"},"2026-02-18":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Aquino"},"2026-02-19":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Aquino"},"2026-02-20":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Aquino"},"2026-02-21":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Aquino"},"2026-02-22":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Aquino"},"2026-02-23":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"John Anderson"},"2026-02-24":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"m365","i":"John Anderson"},"2026-02-25":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"m365","i":"John Anderson"},"2026-02-26":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"m365","i":"John Anderson"},"2026-02-27":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"m365","i":"John Anderson"},"2026-02-28":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"m365","i":"John Anderson"},"2026-03-01":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"m365","i":"John Anderson"},"2026-03-02":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Jose Ricardo"},"2026-03-03":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Jose Ricardo"},"2026-03-04":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Jose Ricardo"},"2026-03-05":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Jose Ricardo"},"2026-03-06":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Jose Ricardo"},"2026-03-07":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Jose Ricardo"},"2026-03-08":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Jose Ricardo"},"2026-03-09":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Thiago Fonseca","t":"m365","i":"Antonio Roberto"},"2026-03-10":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"Carlos Andre"},"2026-03-11":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"Carlos Aquino"},"2026-03-12":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"Jose Ricardo"},"2026-03-13":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"Luciano"},"2026-03-14":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"John Anderson"},"2026-03-15":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"Carlos Aquino"},"2026-03-16":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rafael Mochinsky","t":"app","i":"Carlos Andre"},"2026-03-17":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Carlos Aquino"},"2026-03-18":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"John Anderson"},"2026-03-19":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-03-20":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Matheus Sant Ana"},"2026-03-21":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Antonio Roberto"},"2026-03-22":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Matheus Sant Ana"},"2026-03-23":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"John Anderson"},"2026-03-24":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Jose Ricardo"},"2026-03-25":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Luciano"},"2026-03-26":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Matheus Sant Ana"},"2026-03-27":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Antonio Roberto"},"2026-03-28":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Carlos Andre"},"2026-03-29":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"John Anderson"},"2026-03-30":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Thiago Fonseca","t":"app","i":"Jose Ricardo"},"2026-03-31":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Luciano"},"2026-04-01":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Antonio Roberto"},"2026-04-02":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Jose Ricardo"},"2026-04-03":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Matheus Sant Ana"},"2026-04-04":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Carlos Andre"},"2026-04-05":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Carlos Aquino"},"2026-04-06":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Luciano"},"2026-04-07":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Antonio Roberto"},"2026-04-08":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"John Anderson"},"2026-04-09":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Carlos Andre"},"2026-04-10":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Carlos Aquino"},"2026-04-11":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-04-12":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Matheus Sant Ana"},"2026-04-13":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Carlos Andre"},"2026-04-14":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"ctx","i":"Hugo Alves"},"2026-04-15":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"ctx","i":"Matheus Sant Ana"},"2026-04-16":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Aquino"},"2026-04-17":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"ctx","i":"Hugo Alves"},"2026-04-18":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Andre"},"2026-04-19":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"ctx","i":"John Anderson"},"2026-04-20":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Luciano"},"2026-04-21":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Luciano"},"2026-04-22":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"John Anderson"},"2026-04-23":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Jose Ricardo"},"2026-04-24":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Matheus Sant Ana"},"2026-04-25":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Hugo Alves"},"2026-04-26":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Aquino"},"2026-04-27":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Andre"},"2026-04-28":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rogerio Santos","t":"ctx","i":"John Anderson"},"2026-04-29":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rogerio Santos","t":"ctx","i":"Matheus Sant Ana"},"2026-04-30":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rogerio Santos","t":"ctx","i":"Carlos Aquino"},"2026-05-01":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rogerio Santos","t":"ctx","i":"Luciano"},"2026-05-02":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rogerio Santos","t":"ctx","i":"Carlos Andre"},"2026-05-03":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rogerio Santos","t":"ctx","i":"Jose Ricardo"},"2026-05-04":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Rogerio Santos","t":"m365","i":"John Anderson"},"2026-05-05":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"m365","i":"Jose Ricardo"},"2026-05-06":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"m365","i":"Luciano"},"2026-05-07":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"m365","i":"Antonio Roberto"},"2026-05-08":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"m365","i":"Carlos Aquino"},"2026-05-09":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"m365","i":"Matheus Sant Ana"},"2026-05-10":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"m365","i":"Luciano"},"2026-05-11":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Jose Ricardo"},"2026-05-12":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Luciano"},"2026-05-13":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Matheus Sant Ana"},"2026-05-14":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Carlos Andre"},"2026-05-15":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Luciano"},"2026-05-16":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Jose Ricardo"},"2026-05-17":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"John Anderson"},"2026-05-18":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rogerio Santos","t":"m365","i":"Matheus Sant Ana"},"2026-05-19":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Carlos Andre"},"2026-05-20":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Matheus Sant Ana"},"2026-05-21":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Carlos Aquino"},"2026-05-22":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Luciano"},"2026-05-23":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Jose Ricardo"},"2026-05-24":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Carlos Andre"},"2026-05-25":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"John Anderson"},"2026-05-26":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Carlos Aquino"},"2026-05-27":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Matheus Sant Ana"},"2026-05-28":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Matheus Sant Ana"},"2026-05-29":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Jose Ricardo"},"2026-05-30":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Carlos Andre"},"2026-05-31":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Carlos Aquino"},"2026-06-01":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Thiago Fonseca","t":"app","i":"Antonio Roberto"},"2026-06-02":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Carlos Andre"},"2026-06-03":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Antonio Roberto"},"2026-06-04":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-06-05":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Antonio Roberto"},"2026-06-06":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Carlos Aquino"},"2026-06-07":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-06-08":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Antonio Roberto"},"2026-06-09":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Carlos Andre"},"2026-06-10":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Carlos Aquino"},"2026-06-11":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Matheus Sant Ana"},"2026-06-12":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Luciano"},"2026-06-13":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Antonio Roberto"},"2026-06-14":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Carlos Andre"},"2026-06-15":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Carlos Aquino"},"2026-06-16":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Jose Ricardo"},"2026-06-17":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Antonio Roberto"},"2026-06-18":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Matheus Sant Ana"},"2026-06-19":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-06-20":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Werley Batista"},"2026-06-21":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Jose Ricardo"},"2026-06-22":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Carlos Aquino"},"2026-06-23":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Thiago Fonseca","t":"app","i":"Antonio Roberto"},"2026-06-24":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Thiago Fonseca","t":"app","i":"Matheus Sant Ana"},"2026-06-25":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Thiago Fonseca","t":"app","i":"Carlos Andre"},"2026-06-26":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Thiago Fonseca","t":"app","i":"Luciano"},"2026-06-27":{"a":"Alessandro Rodrigues","c":"Ramon Verneck","m":"Thiago Fonseca","t":"app","i":"Werley Batista"},"2026-06-28":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Thiago Fonseca","t":"app","i":"Carlos Andre"},"2026-06-29":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Carlos Aquino"},"2026-06-30":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Jose Ricardo"},"2026-07-01":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Antonio Roberto"},"2026-07-02":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Matheus Sant Ana"},"2026-07-03":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Luciano"},"2026-07-04":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"ctx","i":"Luciano"},"2026-07-05":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"ctx","i":"Werley Batista"},"2026-07-06":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rogerio Santos","t":"ctx","i":"Carlos Andre"},"2026-07-07":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Carlos Aquino"},"2026-07-08":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Jose Ricardo"},"2026-07-09":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Antonio Roberto"},"2026-07-10":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Matheus Sant Ana"},"2026-07-11":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"John Anderson"},"2026-07-12":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Werley Batista"},"2026-07-13":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Luciano"},"2026-07-14":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Andre"},"2026-07-15":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Jose Ricardo"},"2026-07-16":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Antonio Roberto"},"2026-07-17":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Luciano"},"2026-07-18":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Matheus Sant Ana"},"2026-07-19":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"ctx","i":"Werley Batista"},"2026-07-20":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Carlos Andre"},"2026-07-21":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"m365","i":"Jose Ricardo"},"2026-07-22":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"m365","i":"Antonio Roberto"},"2026-07-23":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"m365","i":"Matheus Sant Ana"},"2026-07-24":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"m365","i":"Werley Batista"},"2026-07-25":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"m365","i":"John Anderson"},"2026-07-26":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"m365","i":"Luciano"},"2026-07-27":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rogerio Santos","t":"m365","i":"Carlos Andre"},"2026-07-28":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Thiago Fonseca","t":"m365","i":"Jose Ricardo"},"2026-07-29":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Thiago Fonseca","t":"m365","i":"Werley Batista"},"2026-07-30":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Thiago Fonseca","t":"m365","i":"Antonio Roberto"},"2026-07-31":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Thiago Fonseca","t":"m365","i":"Luciano"},"2026-08-01":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Thiago Fonseca","t":"m365","i":"Matheus Sant Ana"},"2026-08-02":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Thiago Fonseca","t":"m365","i":"John Anderson"},"2026-08-03":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"m365","i":"Werley Batista"},"2026-08-04":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Carlos Aquino"},"2026-08-05":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Carlos Andre"},"2026-08-06":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Luciano"},"2026-08-07":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Jose Ricardo"},"2026-08-08":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Antonio Roberto"},"2026-08-09":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"m365","i":"Matheus Sant Ana"},"2026-08-10":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"John Anderson"},"2026-08-11":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-08-12":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Werley Batista"},"2026-08-13":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Carlos Andre"},"2026-08-14":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Carlos Aquino"},"2026-08-15":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Jose Ricardo"},"2026-08-16":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Antonio Roberto"},"2026-08-17":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Matheus Sant Ana"},"2026-08-18":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"John Anderson"},"2026-08-19":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Luciano"},"2026-08-20":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Werley Batista"},"2026-08-21":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Carlos Andre"},"2026-08-22":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Carlos Aquino"},"2026-08-23":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Jose Ricardo"},"2026-08-24":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"Antonio Roberto"},"2026-08-25":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"John Anderson"},"2026-08-26":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Matheus Sant Ana"},"2026-08-27":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Luciano"},"2026-08-28":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Werley Batista"},"2026-08-29":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Jose Ricardo"},"2026-08-30":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Carlos Aquino"},"2026-08-31":{"a":"Vinícius Peçanha","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Carlos Andre"},"2026-09-01":{"a":"Vinícius Peçanha","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Antonio Roberto"},"2026-09-02":{"a":"Vinícius Peçanha","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"John Anderson"},"2026-09-03":{"a":"Vinícius Peçanha","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Matheus Sant Ana"},"2026-09-04":{"a":"Vinícius Peçanha","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-09-05":{"a":"Vinícius Peçanha","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Werley Batista"},"2026-09-06":{"a":"Vinícius Peçanha","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Carlos Andre"},"2026-09-07":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Matheus Sant Ana"},"2026-09-08":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Jose Ricardo"},"2026-09-09":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Antonio Roberto"},"2026-09-10":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"John Anderson"},"2026-09-11":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Carlos Aquino"},"2026-09-12":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Carlos Andre"},"2026-09-13":{"a":"Ghullite Tacone","c":"Thiago Batista","m":"Thiago Fonseca","t":"ctx","i":"Werley Batista"},"2026-09-14":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Thiago Fonseca","t":"ctx","i":"Luciano"},"2026-09-15":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Aquino"},"2026-09-16":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"Jose Ricardo"},"2026-09-17":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"Antonio Roberto"},"2026-09-18":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"John Anderson"},"2026-09-19":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"Matheus Sant Ana"},"2026-09-20":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"Jose Ricardo"},"2026-09-21":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Rafael Mochinsky","t":"ctx","i":"Werley Batista"},"2026-09-22":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Carlos Andre"},"2026-09-23":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Carlos Aquino"},"2026-09-24":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Luciano"},"2026-09-25":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Antonio Roberto"},"2026-09-26":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"John Anderson"},"2026-09-27":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Matheus Sant Ana"},"2026-09-28":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Luciano"},"2026-09-29":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Werley Batista"},"2026-09-30":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"John Anderson"},"2026-10-01":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Carlos Aquino"},"2026-10-02":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Jose Ricardo"},"2026-10-03":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Antonio Roberto"},"2026-10-04":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"m365","i":"Carlos Andre"},"2026-10-05":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Thiago Fonseca","t":"m365","i":"Matheus Sant Ana"},"2026-10-06":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"Luciano"},"2026-10-07":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"Werley Batista"},"2026-10-08":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"John Anderson"},"2026-10-09":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"Carlos Aquino"},"2026-10-10":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"Jose Ricardo"},"2026-10-11":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"m365","i":"Antonio Roberto"},"2026-10-12":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"m365","i":"John Anderson"},"2026-10-13":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Werley Batista"},"2026-10-14":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Luciano"},"2026-10-15":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Carlos Aquino"},"2026-10-16":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Jose Ricardo"},"2026-10-17":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"Antonio Roberto"},"2026-10-18":{"a":"Emmanuel Mendes","c":"Manoel Ptak","m":"Rogerio Santos","t":"m365","i":"John Anderson"},"2026-10-19":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Werley Batista"},"2026-10-20":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Luciano"},"2026-10-21":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Carlos Aquino"},"2026-10-22":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Jose Ricardo"},"2026-10-23":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Antonio Roberto"},"2026-10-24":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Luciano"},"2026-10-25":{"a":"Lucas Tamanaka","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Werley Batista"},"2026-10-26":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Thiago Fonseca","t":"app","i":"John Anderson"},"2026-10-27":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Carlos Aquino"},"2026-10-28":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Luciano"},"2026-10-29":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Matheus Sant Ana"},"2026-10-30":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Carlos Andre"},"2026-10-31":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Werley Batista"},"2026-11-01":{"a":"Vinícius Peçanha","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Jose Ricardo"},"2026-11-02":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Antonio Roberto"},"2026-11-03":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"John Anderson"},"2026-11-04":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Carlos Aquino"},"2026-11-05":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-11-06":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Matheus Sant Ana"},"2026-11-07":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Carlos Andre"},"2026-11-08":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rogerio Santos","t":"app","i":"Antonio Roberto"},"2026-11-09":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Jose Ricardo"},"2026-11-10":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Werley Batista"},"2026-11-11":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"John Anderson"},"2026-11-12":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Carlos Aquino"},"2026-11-13":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Matheus Sant Ana"},"2026-11-14":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Carlos Andre"},"2026-11-15":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Luciano"},"2026-11-16":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Thiago Fonseca","t":"ctx","i":"Antonio Roberto"},"2026-11-17":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"Luciano"},"2026-11-18":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"Werley Batista"},"2026-11-19":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"John Anderson"},"2026-11-20":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"Jose Ricardo"},"2026-11-21":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Aquino"},"2026-11-22":{"a":"Lucas Tamanaka","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"ctx","i":"Matheus Sant Ana"},"2026-11-23":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rafael Mochinsky","t":"ctx","i":"Carlos Andre"},"2026-11-24":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Antonio Roberto"},"2026-11-25":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Jose Ricardo"},"2026-11-26":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Werley Batista"},"2026-11-27":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"John Anderson"},"2026-11-28":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Luciano"},"2026-11-29":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Carlos Aquino"},"2026-11-30":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Rogerio Santos","t":"ctx","i":"Matheus Sant Ana"},"2026-12-01":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Carlos Andre"},"2026-12-02":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Antonio Roberto"},"2026-12-03":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Jose Ricardo"},"2026-12-04":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Werley Batista"},"2026-12-05":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Matheus Sant Ana"},"2026-12-06":{"a":"Ghullite Tacone","c":"Manoel Ptak","m":"Thiago Fonseca","t":"ctx","i":"Luciano"},"2026-12-07":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Thiago Fonseca","t":"app","i":"Carlos Aquino"},"2026-12-08":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Carlos Andre"},"2026-12-09":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"John Anderson"},"2026-12-10":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Antonio Roberto"},"2026-12-11":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Jose Ricardo"},"2026-12-12":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Werley Batista"},"2026-12-13":{"a":"Emmanuel Mendes","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"John Anderson"},"2026-12-14":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rafael Mochinsky","t":"app","i":"Werley Batista"},"2026-12-15":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Carlos Aquino"},"2026-12-16":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Matheus Sant Ana"},"2026-12-17":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Carlos Andre"},"2026-12-18":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Luciano"},"2026-12-19":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Antonio Roberto"},"2026-12-20":{"a":"Lucas Tamanaka","c":"Manoel Ptak","m":"Rogerio Santos","t":"app","i":"Matheus Sant Ana"},"2026-12-21":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Rogerio Santos","t":"app","i":"Werley Batista"},"2026-12-22":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Carlos Aquino"},"2026-12-23":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"John Anderson"},"2026-12-24":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Carlos Andre"},"2026-12-25":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Carlos Aquino"},"2026-12-26":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"Luciano"},"2026-12-27":{"a":"Vinícius Peçanha","c":"Thiago Batista","m":"Thiago Fonseca","t":"app","i":"John Anderson"},"2026-12-28":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Thiago Fonseca","t":"app","i":"Werley Batista"},"2026-12-29":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Antonio Roberto"},"2026-12-30":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Matheus Sant Ana"},"2026-12-31":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Carlos Andre"},"2027-01-01":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Werley Batista"},"2027-01-02":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Jose Ricardo"},"2027-01-03":{"a":"Ghullite Tacone","c":"Ramon Verneck","m":"Rafael Mochinsky","t":"app","i":"Luciano"},"2027-01-04":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rafael Mochinsky","t":"ctx","i":"John Anderson"},"2027-01-05":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Antonio Roberto"},"2027-01-06":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Carlos Aquino"},"2027-01-07":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Matheus Sant Ana"},"2027-01-08":{"a":"Emmanuel Mendes","c":"Thiago Batista","m":"Rogerio Santos","t":"ctx","i":"Carlos Andre"},"2027-01-09":{"i":"Antonio Roberto"},"2027-01-10":{"i":"Jose Ricardo"},"2027-01-11":{"i":"Luciano"},"2027-01-12":{"i":"John Anderson"},"2027-01-13":{"i":"Werley Batista"},"2027-01-14":{"i":"Carlos Aquino"},"2027-01-15":{"i":"Matheus Sant Ana"},"2027-01-16":{"i":"Carlos Andre"},"2027-01-17":{"i":"Antonio Roberto"},"2027-01-18":{"i":"Jose Ricardo"},"2027-01-19":{"i":"Luciano"},"2027-01-20":{"i":"John Anderson"},"2027-01-21":{"i":"Werley Batista"},"2027-01-22":{"i":"Carlos Aquino"},"2027-01-23":{"i":"Matheus Sant Ana"},"2027-01-24":{"i":"Carlos Andre"},"2027-01-25":{"i":"Antonio Roberto"},"2027-01-26":{"i":"Jose Ricardo"},"2027-01-27":{"i":"Luciano"},"2027-01-28":{"i":"John Anderson"},"2027-01-29":{"i":"Werley Batista"},"2027-01-30":{"i":"Carlos Aquino"},"2027-01-31":{"i":"Matheus Sant Ana"}};
+// Mapa de time da Transferência: código curto → chave interna
+function _dateAddDays(iso, n){
+  const p = iso.split('-').map(Number);
+  const d = new Date(p[0], p[1]-1, p[2]);
+  d.setDate(d.getDate()+n);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function _dowFromISO(iso){
+  const p = iso.split('-').map(Number);
+  return new Date(p[0], p[1]-1, p[2]).getDay(); // 0=Dom..6=Sáb
+}
+function applyScheduleForWeek(iniStr){
+  const info = document.getElementById('scheduleInfo');
+  if(!iniStr){ if(info){ info.style.display='none'; info.innerHTML=''; } return; }
+  const iso = String(iniStr).slice(0,10);
+
+  // Reset inputs
+  ['app','ctx','m365','inf'].forEach(team=>{
+    for(let d=0; d<=6; d++){
+      const el = document.getElementById('sitre_'+team+'_'+d);
+      if(el) el.value = '';
+    }
+  });
+
+  const respCount = { app:0, ctx:0, m365:0, inf:0 };
+  let foundAny = false;
+  const daysISO = [];
+  const perDay = []; // {iso, dow, a,c,m,i,t}
+  for(let i=0; i<7; i++){
+    const dIso = _dateAddDays(iso, i);
+    daysISO.push(dIso);
+    const entry = SCHEDULE_DAILY[dIso];
+    const dow = _dowFromISO(dIso);
+    if(!entry){ perDay.push({iso:dIso,dow}); continue; }
+    foundAny = true;
+    const map = { app: entry.a||'', ctx: entry.c||'', m365: entry.m||'', inf: entry.i||'' };
+    ['app','ctx','m365','inf'].forEach(team=>{
+      const el = document.getElementById('sitre_'+team+'_'+dow);
+      if(el) el.value = map[team];
+    });
+    if(entry.t && respCount[entry.t]!==undefined) respCount[entry.t]++;
+    perDay.push({iso:dIso,dow,a:map.app,c:map.ctx,m:map.m365,i:map.inf,t:entry.t});
+  }
+
+  // Time predominante da Transferência
+  let activeTeam = null, best = 0;
+  ['app','ctx','m365','inf'].forEach(k=>{ if(respCount[k]>best){ best=respCount[k]; activeTeam=k; } });
+  ['app','ctx','m365','inf'].forEach(k=>{
+    const btn = document.getElementById('sitre_tog_'+k);
+    if(!btn) return;
+    if(k===activeTeam){ btn.classList.add('active'); SITRE_TRANSFER[k]=true; }
+    else               { btn.classList.remove('active'); SITRE_TRANSFER[k]=false; }
+  });
+
+  if(!info) return;
+  if(!foundAny){
+    info.style.display='block';
+    info.innerHTML = '<div class="sched-empty">⚠️ Nenhuma escala encontrada para <b>'+daysISO[0]+' → '+daysISO[6]+'</b>. Verifique se a data está no período coberto pelo arquivo oficial.</div>';
+    return;
+  }
+
+  const DIAS   = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+  const TCOLOR = {app:'#3b82f6', ctx:'#8b5cf6', m365:'#ec4899', inf:'#f59e0b'};
+  const TLABEL = {app:'Aplicação', ctx:'Citrix', m365:'M365/AD', inf:'Infra'};
+  const KEYMAP = {app:'a', ctx:'c', m365:'m', inf:'i'};
+  const todayIso = (()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');})();
+
+  const fmtBR = iso => { const p=iso.split('-'); return p[2]+'/'+p[1]; };
+
+  let html = '<div class="sched-card">';
+  html += '<div class="sched-head">';
+  html += '<div class="sched-title">📅 Escala de Sobreaviso <span class="sched-period">'+fmtBR(daysISO[0])+' → '+fmtBR(daysISO[6])+'</span></div>';
+  html += '<div class="sched-transf">Transferência: '+(activeTeam?TLABEL[activeTeam]:'—')+'</div>';
+  html += '</div>';
+
+  html += '<div class="sched-grid">';
+  html += '<div class="sh-corner">Time</div>';
+  perDay.forEach(pd=>{
+    const isToday = pd.iso===todayIso;
+    html += '<div class="sh-day'+(isToday?' sh-today':'')+'">'+DIAS[pd.dow]+'<br><span style="font-weight:400;opacity:.7;">'+fmtBR(pd.iso)+'</span></div>';
+  });
+  ['app','ctx','m365','inf'].forEach(team=>{
+    html += '<div class="sh-team"><span class="sched-dot" style="background:'+TCOLOR[team]+'"></span>'+TLABEL[team]+'</div>';
+    perDay.forEach(pd=>{
+      const name = pd[KEYMAP[team]] || '';
+      const cls = ['sh-cell'];
+      if(!name) cls.push('sh-empty');
+      if(pd.iso===todayIso) cls.push('sh-today');
+      if(pd.t===team) cls.push('sh-transf');
+      html += '<div class="'+cls.join(' ')+'" title="'+(pd.t===team?'Responsável pela Transferência':'')+'">'+(name||'—')+'</div>';
+    });
+  });
+  html += '</div></div>';
+
+  info.style.display='block';
+  info.innerHTML = html;
+}
+document.addEventListener('DOMContentLoaded', function(){
+  const ini = document.getElementById('semanaIni');
+  if(ini){
+    const trig = ()=>applyScheduleForWeek(ini.value);
+    ini.addEventListener('change', trig);
+    ini.addEventListener('input',  trig);
+    ini.addEventListener('blur',   trig);
+  }
+});
+
+// Default: se semanaIni estiver vazia, define automaticamente para segunda-feira da semana atual
+document.addEventListener('DOMContentLoaded', function(){
+  const ini = document.getElementById('semanaIni');
+  const fim = document.getElementById('semanaFim');
+  if(ini && !ini.value){
+    const today = new Date();
+    const dow = today.getDay(); // 0=Dom, 1=Seg...
+    const diffToMon = (dow === 0 ? -6 : 1 - dow);
+    const mon = new Date(today); mon.setDate(today.getDate() + diffToMon);
+    const sun = new Date(mon);   sun.setDate(mon.getDate() + 6);
+    const fmt = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    ini.value = fmt(mon);
+    if(fim && !fim.value) fim.value = fmt(sun);
+  }
+  if(ini) applyScheduleForWeek(ini.value);
+});
+
+
+
+// Label de exibição por time
+const SITRE_TEAM_LABELS = { app:'Aplicação', ctx:'Citrix', m365:'M365/AD', inf:'Infra' };
+
+// Toggle: apenas 1 time pode ser responsável pela Transferência por vez
+function toggleSitreTeam(team, btn) {
+  const willActivate = !btn.classList.contains('active');
+  // Desmarca todos os times
+  ['app','ctx','m365','inf'].forEach(k => {
+    SITRE_TRANSFER[k] = false;
+    const b = document.getElementById('sitre_tog_' + k);
+    if (b) b.classList.remove('active');
+  });
+  // Ativa apenas o clicado (se estava inativo) — permite também desmarcar
+  if (willActivate) {
+    btn.classList.add('active');
+    SITRE_TRANSFER[team] = true;
+  }
+}
+
+// Mapeamento: texto do campo Responsável → chave de time SITRE
+const SITRE_TEAM_MAP = [
+  { key:'app',  match: r => /aplicação/i.test(r) },
+  { key:'ctx',  match: r => /citrix/i.test(r) },
+  { key:'m365', match: r => /m365|m365\/ad|\bad:/i.test(r) },
+  { key:'inf',  match: r => /\binfra\b/i.test(r) },
+];
+
+/**
+ * Retorna ["Transferência: Nome"] cruzando a data da GM com a escala.
+ *
+ * Regras:
+ *   1. O time marcado como responsável pela Transferência (toggle ativo)
+ *      OU qualquer time cujo analista esteja escalado no dia da GM
+ *   2. A GM precisa ter conexão com esse time (campo Responsável)
+ *   3. Há analista preenchido para esse time naquele dia da semana
+ *
+ * Fallback especial: se a GM é de agrupamento SITRE (transferência)
+ * e não tem time identificado, usa o time marcado como Transferência.
+ */
+function getSitrePartsForRow(responsavel, iniDate, mid) {
+  if (!iniDate) return [];
+  const dia = iniDate.getUTCDay(); // 0=Dom...6=Sáb
+  const parts = [];
+  const resp = responsavel || '';
+
+  for (const { key, match } of SITRE_TEAM_MAP) {
+    // Só aplica se o time está marcado como responsável da Transferência
+    if (!SITRE_TRANSFER[key]) continue;
+
+    // Verifica se a GM envolve este time
+    const gmTemEsteTime = match(resp);
+
+    // Fallback: GM com Responsável vazio/— e agrupamento SITRE
+    const isTransferSitre = !gmTemEsteTime && (resp === '' || resp === '—') &&
+      /sitre|transferên|transferen/i.test(String((mid||{})['agrupamento']||'') + String((mid||{})['demandas']||''));
+
+    if (gmTemEsteTime || isTransferSitre) {
+      const entry = (SITRE_ESCALA[key] || {})[dia];
+      if (entry && entry.nome) {
+        parts.push('Transferência: ' + entry.nome);
+      }
+    }
+  }
+  return [...new Set(parts)];
+}
+
+/**
+ * Retorna todos os analistas preenchidos, por time e dia.
+ * Usado no cabeçalho da planilha e na ATA.
+ * Marca com asterisco (*) o time responsável pela Transferência.
+ */
+function getSitreAtivos() {
+  const DIAS_LABEL = {0:'Dom',1:'Seg',2:'Ter',3:'Qua',4:'Qui',5:'Sex',6:'Sab'};
+  const result = { app:{}, ctx:{}, m365:{}, inf:{} };
+  for (const team of Object.keys(result)) {
+    for (let d = 0; d <= 6; d++) {
+      const entry = (SITRE_ESCALA[team] || {})[d];
+      if (entry && entry.nome) {
+        result[team][DIAS_LABEL[d]] = entry.nome;
+      }
+    }
+  }
+  return result;
+}
+
+
+// KEY RESOLVER
+// ═══════════════════════════════════════════════════════════════════
+const normKey = k => String(k||'').toLowerCase()
+  .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  .replace(/\s+/g,'_').replace(/[^a-z0-9_]/g,'').trim();
+
+// ═══════════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════════
+let processedRows = [], fileName = '';
+let _lastWorkbook = null;   // workbook guardado para reprocessamento
+let _activeFilter = null;   // filtro de responsável ativo na tabela
+
+// ═══════════════════════════════════════════════════════════════════
+// MAIN PROCESSOR
+// ═══════════════════════════════════════════════════════════════════
+function processWorkbook(wb, name) {
+  _lastWorkbook = wb;
+  _activeFilter = null;
+  fileName = name;
+  clearError();
+
+  const ws  = wb.Sheets[wb.SheetNames[0]];
+  const raw = XLSX.utils.sheet_to_json(ws, { defval:'', raw:true, cellDates:true });
+  if (!raw || raw.length === 0) { showError('Planilha vazia ou sem dados.'); hideStatus(); return; }
+
+  // ── Lê semana de referência e define correção de mês ──────────
+  const keyMap = {};
+  Object.keys(raw[0]).forEach(k => { keyMap[normKey(k)] = k; });
+  const resolve = src => keyMap[normKey(src)] || null;
+
+  const iniRefEl = document.getElementById('semanaIni');
+  const fimRefEl = document.getElementById('semanaFim');
+  setWeekReference(
+    iniRefEl ? iniRefEl.value : '',
+    fimRefEl ? fimRefEl.value : ''
+  );
+
+  // Mostra confirmação do mês detectado
+  const weekDetEl = document.getElementById('weekDetected');
+  if (weekDetEl) {
+    if (_refMonth > 0) {
+      const MESES = ['','Janeiro','Fevereiro','Março','Abril','Maio','Junho',
+                     'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+      weekDetEl.style.display = 'block';
+      weekDetEl.textContent = '✅ Mês de referência: ' + MESES[_refMonth] + '/' + _refYear
+        + ' — datas com mês diferente serão corrigidas automaticamente.';
+    } else {
+      weekDetEl.style.display = 'none';
+    }
+  }
+
+  // ── Aplica escala automática pela data de início antes de ler os inputs ──
+  applyScheduleForWeek(iniRefEl ? iniRefEl.value : '');
+
+  // ── Read SITRE from UI — nome por dia + toggle de Transferência por time ──
+  ['app','ctx','m365','inf'].forEach(team => {
+    SITRE_ESCALA[team]   = {};
+    const tog = document.getElementById('sitre_tog_' + team);
+    SITRE_TRANSFER[team] = tog ? tog.classList.contains('active') : false;
+    [0,1,2,3,4,5,6].forEach(d => {
+      const inp  = document.getElementById('sitre_' + team + '_' + d);
+      const nome = inp ? inp.value.trim() : '';
+      if (nome && nome !== '—') {
+        SITRE_ESCALA[team][d] = { nome };
+      }
+    });
+  });
+
+  const SOURCE_FIELDS = ['sistemas','agrupamento','descricao','n_mudanca','assunto','solicitante',
+    'responsavel_tecnico','contato_responsavel_tecnico','data_solicitacao',
+    'previsao_implantacao_inicio','previsao_implantacao_fim','situacao','categoria','demandas',
+    'duracao_prevista','prioridade','responsavel_por_execucao'];
+
+  let cancelled = 0;
+  const rows = [];
+
+  for (const rr of raw) {
+    const sitKey = resolve('situacao');
+    const sit    = sitKey ? String(rr[sitKey]||'') : '';
+    if (isCancelled(sit)) { cancelled++; continue; }
+
+    // Normalised source row
+    const mid = {};
+    SOURCE_FIELDS.forEach(k => {
+      const rk = resolve(k); mid[k] = rk ? rr[rk] : '';
+    });
+
+    // Pre-compute approval — needs mid fully populated first
+    const preAprov = computePreAprovacao(mid);
+
+    // Pre-compute date object for day checks
+    const iniDateObj = parseDateFixed(mid['previsao_implantacao_inicio']);
+
+    // Solicitante validation
+    const solicitanteCheck = validarSolicitante(mid['solicitante']);
+
+    // Day observation (weekend / feriado)
+    const diaObs = observacaoDia(iniDateObj);
+
+    // Observações extras (formato em tópicos — sucintas, sem veredicto)
+    const extraObs = [];
+    if (diaObs) {
+      // diaObs vem com emoji ("🗓️ Final de Semana" etc.) — convertemos em tópico curto.
+      if (/feriado.*final de semana|final de semana.*feriado/i.test(diaObs)) extraObs.push('Janela em feriado e final de semana');
+      else if (/feriado/i.test(diaObs)) extraObs.push('Janela em feriado nacional');
+      else if (/final de semana/i.test(diaObs)) extraObs.push('Janela em final de semana');
+    }
+    if (!solicitanteCheck.ok) {
+      extraObs.push(solicitanteCheck.msg.replace(/^[^\w(]+/, '').trim() || solicitanteCheck.msg);
+    }
+
+    let obsText = preAprov.text;
+
+    const entry = {};
+    for (const col of FINAL_COLS) {
+      if (col.hidden) continue;
+      let val;
+      if      (col.src === '_responsavel') {
+        // SITRE será aplicado depois do enriquecimento (usa o Responsável final).
+        val = computeResponsavel(mid);
+      }
+      else if (col.src === '_duracao')        val = computeDuracao(mid['previsao_implantacao_inicio'], mid['previsao_implantacao_fim']);
+      else if (col.src === '_pre_aprovacao')  { val = obsText; entry['_pa_meta'] = preAprov; }
+      else                                    val = mid[col.src] ?? '';
+
+      if (col.src === 'n_mudanca') val = String(val).trim().replace(/^gm/i,'');
+      if (['data_solicitacao','previsao_implantacao_inicio','previsao_implantacao_fim'].includes(col.src)) val = fmtDate(val);
+
+      entry[col.out] = (val === null || val === undefined) ? '' : val;
+    }
+    // Store day obs for Word export
+    entry['_diaObs'] = diaObs;
+    // — Enriquecimento via planilha de Responsáveis —
+    // Mantém o login na coluna "Resp. Técnico" e adiciona Nome + Time na coluna "Responsável".
+    {
+      const _execLogin = String(mid['responsavel_por_execucao']||mid['responsavel_tecnico']||'').trim();
+      const _enr = enrichExecutor(_execLogin);
+      entry['_executorLogin'] = _execLogin;
+      entry['_executorFound'] = _enr.found;
+      entry['_executorInfo']  = _enr.info;
+      if (_enr.found && _enr.info) {
+        const _time   = (_enr.info.time || '').trim();
+        const _nome   = (_enr.info.nome || '').trim();
+        const _entryR = _time ? (_time + ': ' + _nome) : _nome;
+        const _curResp = String(entry['Responsável']||'').trim();
+        if (!_curResp || _curResp === '—') {
+          entry['Responsável'] = _entryR;
+        } else {
+          // Quebra em segmentos por " + " e remove menções duplicadas do mesmo time
+          const _parts = _curResp.split(/\s*\+\s*/).map(s => s.trim()).filter(Boolean);
+          const _tLow  = _time.toLowerCase();
+          const _filtered = _time ? _parts.filter(p => {
+            // mantém entradas que já estão no formato "Time: Nome" (têm ':')
+            if (p.indexOf(':') !== -1) return true;
+            const pLow = p.toLowerCase();
+            // remove segmento que é apenas o nome do time (substring em qualquer direção)
+            if (_tLow && (_tLow.indexOf(pLow) !== -1 || pLow.indexOf(_tLow) !== -1)) return false;
+            return true;
+          }) : _parts.slice();
+          if (!_filtered.some(p => p.toLowerCase() === _entryR.toLowerCase())) {
+            _filtered.push(_entryR);
+          }
+          entry['Responsável'] = _filtered.join(' + ');
+        }
+      }
+    }
+    // — SITRE: aplica "Transferência: Nome" usando o Responsável final (já enriquecido) —
+    {
+      const _respFinal = String(entry['Responsável']||'').trim();
+      const _iniDate   = parseDateFixed(mid['previsao_implantacao_inicio']);
+      const _sParts    = getSitrePartsForRow(_respFinal, _iniDate, mid);
+      if (_sParts.length > 0) {
+        const _segs = (_respFinal && _respFinal !== '—')
+          ? _respFinal.split(/\s*\+\s*/).map(s=>s.trim()).filter(Boolean)
+          : [];
+        for (const sp of _sParts) {
+          if (!_segs.some(s => s.toLowerCase() === sp.toLowerCase())) _segs.push(sp);
+        }
+        entry['Responsável'] = _segs.join(' + ');
+      }
+    }
+    // — Observação final: múltiplos responsáveis (depende da coluna Responsável final) —
+    {
+      const respFinal = String(entry['Responsável']||'').trim();
+      if (respFinal && respFinal !== '—' && respFinal.split(' + ').length > 1) {
+        extraObs.push('Possui múltiplos responsáveis');
+      }
+      if (extraObs.length > 0) {
+        obsText = (obsText ? obsText + '\n' : '') + extraObs.map(o => '• ' + o).join('\n');
+        entry['Observações Técnicas'] = obsText;
+        if (preAprov) {
+          preAprov.count = (preAprov.count || 0) + extraObs.length;
+          if (!preAprov.verdict) preAprov.verdict = 'OBS';
+        }
+      }
+    }
+    rows.push(entry);
+  }
+
+  processedRows = rows;
+
+  // ── Stats ──
+  const noResp        = rows.filter(r => r['Responsável']==='—').length;
+  const comObs        = rows.filter(r => (r['_pa_meta']?.count || 0) > 0).length;
+  const semObs        = rows.length - comObs;
+
+  document.getElementById('cTotal').textContent   = rows.length + cancelled;
+  document.getElementById('cExport').textContent  = rows.length;
+  document.getElementById('cCancel').textContent  = cancelled;
+  document.getElementById('cNoResp').textContent  = noResp;
+  document.getElementById('statsGrid').classList.add('show');
+
+  // ── Observações Técnicas — banner informativo (sem veredicto) ──
+  const paBanner = document.getElementById('paBanner');
+  if (paBanner) {
+    paBanner.innerHTML = `
+      <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-family:'JetBrains Mono',monospace;">Obs. Técnicas:</span>
+      <span class="resp-tag" style="background:rgba(217,119,6,.08);border-color:rgba(217,119,6,.2);color:var(--amber);">📝 Com observações <span class="cnt" style="background:rgba(217,119,6,.12);color:var(--amber);">${comObs}</span></span>
+      <span class="resp-tag" style="background:rgba(100,116,139,.08);border-color:rgba(100,116,139,.2);color:var(--muted);">— Sem observações <span class="cnt" style="background:rgba(100,116,139,.12);color:var(--muted);">${semObs}</span></span>`;
+    paBanner.classList.add('show');
+  }
+
+  // ── Responsibility distribution ──
+  const comboDist = {};
+  const teamDist  = {};
+  rows.forEach(r => {
+    const v = r['Responsável'];
+    comboDist[v] = (comboDist[v]||0) + 1;
+    if (v !== '—') v.split(' + ').forEach(t => { teamDist[t] = (teamDist[t]||0)+1; });
+  });
+
+  renderChart(teamDist);
+
+  const sorted = Object.entries(comboDist).sort((a,b)=>b[1]-a[1]);
+  document.getElementById('respGrid').innerHTML = sorted.map(([k,c]) =>
+    `<span class="resp-tag">${esc(k)} <span class="cnt">${c}</span></span>`).join('');
+  document.getElementById('respSection').classList.add('show');
+
+  renderTable(rows);
+  showStatus(`✅ ${rows.length} GMs processadas · ${cancelled} canceladas excluídas`, true);
+  document.getElementById('actions').classList.add('show');
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// CHART (horizontal bars)
+// ═══════════════════════════════════════════════════════════════════
+function renderChart(teamDist) {
+  const sorted = Object.entries(teamDist).sort((a,b)=>b[1]-a[1]);
+  const max    = sorted[0]?.[1] || 1;
+  const html   = sorted.map(([team, cnt]) => {
+    const pct   = Math.round((cnt/max)*100);
+    const color = TEAM_COLORS[team] || '#64748b';
+    return `<div class="bar-row">
+      <div class="bar-label">${esc(team)}</div>
+      <div class="bar-track">
+        <div class="bar-fill" style="width:${pct}%;background:${color}">${cnt}</div>
+      </div>
+      <div class="bar-count">${cnt}</div>
+    </div>`;
+  }).join('');
+  document.getElementById('chartBars').innerHTML = html;
+  document.getElementById('chartSection').classList.add('show');
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// PREVIEW TABLE
+// ═══════════════════════════════════════════════════════════════════
+function pillPA(row) {
+  const text = String(row['Observações Técnicas']||'').trim();
+  if (!text) {
+    return `<td><span class="pill" style="background:rgba(100,116,139,.1);color:var(--muted);">—</span></td>`;
+  }
+  // Tópicos em formato bullet — quebra de linha preservada via white-space:pre-line.
+  return `<td title="${esc(text)}"><div style="white-space:pre-line;font-size:11px;line-height:1.5;color:var(--text);max-width:380px;">${esc(text)}</div></td>`;
+}
+
+function renderFilterBar(rows) {
+  const bar = document.getElementById('filterBar');
+  if (!bar) return;
+
+  // Collect unique individual teams from Responsável
+  const teamSet = new Set();
+  rows.forEach(r => {
+    const v = r['Responsável'] || '';
+    if (v && v !== '—') {
+      v.split(' + ').forEach(p => {
+        // Strip "Transferência: Nome" → keep "Transferência"
+        const clean = p.replace(/^Transferência:\s*.+$/i, 'Transferência').trim();
+        if (clean) teamSet.add(clean);
+      });
+    }
+  });
+
+  const teams = [...teamSet].sort();
+  let html = '';
+  teams.forEach(t => {
+    const active = _activeFilter === t ? ' active' : '';
+    const color = TEAM_COLORS[t] || '#64748b';
+    const dot = `<span style="width:8px;height:8px;border-radius:50%;background:${color};display:inline-block;"></span>`;
+    html += `<button class="filter-chip${active}" onclick="setFilter(${JSON.stringify(t)})">${dot} ${esc(t)}</button>`;
+  });
+  if (_activeFilter) {
+    html += `<button class="filter-chip clear-chip" onclick="setFilter(null)">✕ Limpar filtro</button>`;
+  }
+  bar.innerHTML = html;
+}
+
+function setFilter(team) {
+  _activeFilter = team;
+  renderFilterBar(processedRows);
+  renderTable(processedRows);
+}
+
+function renderTable(rows) {
+  const allCols = FINAL_COLS.filter(c => !c.hidden).map(c => c.out);
+  const LIMIT   = 20;
+
+  // Apply active filter
+  const visible = _activeFilter
+    ? rows.filter(r => {
+        const v = r['Responsável'] || '';
+        return v.split(' + ').some(p => {
+          const clean = p.replace(/^Transferência:\s*.+$/i, 'Transferência').trim();
+          return clean === _activeFilter;
+        });
+      })
+    : rows;
+
+  // Badge shows filtered count / total
+  const badgeText = _activeFilter
+    ? `${visible.length} de ${rows.length} registros`
+    : `${rows.length} registros`;
+  document.getElementById('badgeCount').textContent = badgeText;
+
+  document.getElementById('tableBody').innerHTML =
+    visible.slice(0, LIMIT).map(row => {
+      const diaObs = row['_diaObs'] || '';
+      let rowClass = '';
+      if (diaObs.includes('Feriado') && diaObs.includes('Final')) rowClass = 'row-fds-feriado';
+      else if (diaObs.includes('Feriado')) rowClass = 'row-feriado';
+      else if (diaObs.includes('Final de Semana')) rowClass = 'row-fds';
+
+      const trOpen = rowClass ? `<tr class="${rowClass}">` : '<tr>';
+
+      return trOpen + allCols.map(col => {
+        const v = row[col] ?? '';
+        if (col==='Situação')       return `<td>${pillFor(v)}</td>`;
+        if (col==='Responsável')    return `<td>${pillResp(v)}</td>`;
+        if (col==='Resp. Técnico') {
+          const found = row['_executorFound'];
+          const orig  = row['_executorLogin'] || String(v);
+          if (found) {
+            const info = row['_executorInfo'] || {};
+            const tip = esc((info.nome||'') + (info.time?(' · '+info.time):''));
+            return `<td title="${tip}"><span style="font-family:'JetBrains Mono',monospace;">${esc(orig)}</span></td>`;
+          } else if (orig) {
+            const tip = esc('Login não encontrado na planilha de responsáveis');
+            return `<td title="${tip}"><span style="color:var(--amber);font-weight:600;font-family:'JetBrains Mono',monospace;">⚠ ${esc(orig)}</span></td>`;
+          }
+          return `<td>${esc(String(v))}</td>`;
+        }
+        if (col==='Observações Técnicas') return pillPA(row);
+        if (col==='Prev. Início' && diaObs) {
+          // Inject a small badge next to the date
+          let badgeCls = 'dia-badge-fds', badgeTxt = '🗓️ FDS';
+          if (diaObs.includes('Feriado') && diaObs.includes('Final')) { badgeCls='dia-badge-ambos'; badgeTxt='⚠️ Fer+FDS'; }
+          else if (diaObs.includes('Feriado')) { badgeCls='dia-badge-feriado'; badgeTxt='📅 Feriado'; }
+          const s = String(v);
+          return `<td title="${esc(s)}"><div style="display:flex;flex-direction:column;gap:3px;">${esc(s.length>55?s.slice(0,55)+'…':s)}<span class="dia-badge ${badgeCls}">${badgeTxt}</span></div></td>`;
+        }
+        const s = String(v);
+        return `<td title="${esc(s)}">${esc(s.length>55?s.slice(0,55)+'…':s)}</td>`;
+      }).join('') + '</tr>';
+    }).join('')
+    + (visible.length > LIMIT
+      ? `<tr class="more-row"><td colspan="${allCols.length}">… e mais ${visible.length-LIMIT} registros na planilha exportada</td></tr>`
+      : '');
+
+  renderFilterBar(rows);
+  document.getElementById('previewSection').classList.add('show');
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// EXPORT  — two-sheet xlsx with full formatting
+// ═══════════════════════════════════════════════════════════════════
+function downloadResult() {
+  if (!processedRows.length) return;
+
+  const wb = XLSX.utils.book_new();
+
+  // ── Sheet 1: GMs ──────────────────────────────────────────────
+  const exportCols = FINAL_COLS.filter(c => !c.noExport && !c.hidden);
+  const labels     = exportCols.map(c => c.out);
+  const dataRows   = processedRows.map(r => labels.map(col => r[col] ?? ''));
+
+  // ── Cabeçalho de sobreavisos (linhas 1-7 antes das GMs) ─────────
+  // Linha 1: "Semana de referência: DD/MM/AAAA a DD/MM/AAAA" (se preenchida)
+  // Linha 2: "Time" | Seg | Ter | Qua | Qui | Sex | Sáb | Dom | ...
+  // Linhas 3-6: times
+  // Linha 7: separador vazio
+  // Linha 8: cabeçalho das GMs
+  // Linha 9+: dados
+  const ativos = getSitreAtivos();
+  const DIAS_ORDER  = ['Seg','Ter','Qua','Qui','Sex','Sab','Dom'];
+  const DIAS_PT_XLS = {Seg:'Segunda',Ter:'Terça',Qua:'Quarta',Qui:'Quinta',Sex:'Sexta',Sab:'Sábado',Dom:'Domingo'};
+  const TEAM_KEYS   = ['app','ctx','m365','inf'];
+  const TEAM_LABELS_XLS = { app:'Aplicação', ctx:'Citrix', m365:'M365/AD', inf:'Infra' };
+
+  // Linha 0: período da semana (se preenchido)
+  const semIniVal = document.getElementById('semanaIni')?.value || '';
+  const semFimVal = document.getElementById('semanaFim')?.value || '';
+  const fmtWeekDate = s => {
+    if (!s) return '';
+    const [y,m,d] = s.split('-');
+    return `${d}/${m}/${y}`;
+  };
+  const weekLabel = semIniVal
+    ? `Semana de referência: ${fmtWeekDate(semIniVal)}${semFimVal ? ' a ' + fmtWeekDate(semFimVal) : ''}`
+    : '';
+  const weekRow = weekLabel
+    ? [weekLabel, ...new Array(labels.length - 1).fill('')]
+    : null;
+
+  // Linha 1: cabeçalho dos dias
+  const diaHeaderRow = ['Time', ...DIAS_ORDER.map(d => DIAS_PT_XLS[d] || d)];
+  while (diaHeaderRow.length < labels.length) diaHeaderRow.push('');
+
+  // Linhas 2-5: um time por linha, analista por dia
+  const makeSobRow = (teamKey) => {
+    // Label: "Aplicação" ou "Citrix: Transferência" se marcado como responsável
+    const isTransfer = SITRE_TRANSFER[teamKey];
+    const teamLabel = isTransfer
+      ? TEAM_LABELS_XLS[teamKey] + ': Transferência'
+      : TEAM_LABELS_XLS[teamKey];
+    const row = [teamLabel];
+    DIAS_ORDER.forEach(d => row.push((ativos[teamKey] || {})[d] || ''));
+    while (row.length < labels.length) row.push('');
+    return row;
+  };
+
+  const headerRows = [
+    ...(weekRow ? [weekRow] : []),  // linha 0 (opcional) — período da semana
+    diaHeaderRow,                   // linha 1 (ou 0 sem semana) — títulos dos dias
+    makeSobRow('app'),
+    makeSobRow('ctx'),
+    makeSobRow('m365'),
+    makeSobRow('inf'),
+    new Array(labels.length).fill(''), // separador
+  ];
+
+  // Offset: GMs começam logo após o bloco de cabeçalho
+  const SOB_OFFSET = headerRows.length; // 6 (sem semana) ou 7 (com semana)
+  const WEEK_ROW_PRESENT = !!weekRow;
+
+  const allSheetData = [...headerRows, labels, ...dataRows];
+  const ws1 = XLSX.utils.aoa_to_sheet(allSheetData);
+
+  // Set full range
+  const totalRows = allSheetData.length;
+  const lastColLetter = XLSX.utils.encode_col(labels.length - 1);
+  ws1['!ref'] = 'A1:' + lastColLetter + totalRows;
+
+  // AutoFilter começa na linha de cabeçalho das GMs (linha 6, índice 5)
+  const gmHeaderRow = SOB_OFFSET + 1; // 1-based
+  ws1['!autofilter'] = { ref: 'A' + gmHeaderRow + ':' + lastColLetter + gmHeaderRow };
+
+  // Freeze na linha 7 (linha 6 = cabeçalho das GMs visível)
+  ws1['!sheetViews'] = [{ state: 'frozen', ySplit: SOB_OFFSET + 1, topLeftCell: 'A' + (SOB_OFFSET + 2), activePane: 'bottomLeft' }];
+
+  // Column widths
+  ws1['!cols'] = [
+    {wch:12},  // Número GM
+    {wch:42},  // Assunto
+    {wch:18},  // Resp. Técnico
+    {wch:16},  // Contato
+    {wch:22},  // Data Solicitação
+    {wch:22},  // Prev. Início
+    {wch:22},  // Prev. Fim
+    {wch:10},  // Duração
+    {wch:36},  // Situação
+    {wch:22},  // Categoria
+    {wch:42},  // Responsável
+    {wch:46},  // Sistemas
+    {wch:56},  // Observações Técnicas
+  ];
+
+  // Row heights — optional week row + day header + 4 SITRE rows + separator + GM header + N data rows
+  ws1['!rows'] = [];
+  const SOB_TEAMS   = ['app','ctx','m365','inf'];
+  const SOB_COLORS  = { app:'2563EB', ctx:'7C3AED', m365:'059669', inf:'D97706' };
+  if (WEEK_ROW_PRESENT) ws1['!rows'].push({ hpt: 20 }); // week label row
+  ws1['!rows'].push({ hpt: 24 }); // day header row
+  for (let i = 0; i < 4; i++) ws1['!rows'].push({ hpt: 22 }); // team rows
+  ws1['!rows'].push({ hpt: 6 });  // separator
+  ws1['!rows'].push({ hpt: 32 }); // GM header row
+  for (let i = 0; i < dataRows.length; i++) ws1['!rows'].push({ hpt: 72 });
+
+  // ── Styles ──────────────────────────────────────────────────────
+  const bdr = {
+    top:    { style: 'thin', color: { rgb: 'BDD7EE' } },
+    bottom: { style: 'thin', color: { rgb: 'BDD7EE' } },
+    left:   { style: 'thin', color: { rgb: 'BDD7EE' } },
+    right:  { style: 'thin', color: { rgb: 'BDD7EE' } },
+  };
+
+  const hdrStyle = {
+    font:      { name: 'Calibri', sz: 10, bold: true, color: { rgb: 'FFFFFF' } },
+    fill:      { patternType: 'solid', fgColor: { rgb: '1F3864' } },
+    alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+    border: bdr,
+  };
+
+  const mkRow = (isAlt, isCentre) => ({
+    font:      { name: 'Calibri', sz: 10 },
+    fill:      { patternType: 'solid', fgColor: { rgb: isAlt ? 'EBF3FB' : 'FFFFFF' } },
+    alignment: { horizontal: isCentre ? 'center' : 'left', vertical: 'top', wrapText: true },
+    border: bdr,
+  });
+
+  // SITRE header row styles per team
+  const mkSobStyle = (teamIdx) => ({
+    font:      { name: 'Calibri', sz: 10, bold: true, color: { rgb: 'FFFFFF' } },
+    fill:      { patternType: 'solid', fgColor: { rgb: SOB_COLORS[SOB_TEAMS[teamIdx]] } },
+    alignment: { horizontal: 'left', vertical: 'center' },
+    border: bdr,
+  });
+  const mkSobDataStyle = (teamIdx) => ({
+    font:      { name: 'Calibri', sz: 10 },
+    fill:      { patternType: 'solid', fgColor: { rgb: SOB_COLORS[SOB_TEAMS[teamIdx]] + '22' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: bdr,
+  });
+
+  // Obs Técnicas — destaque neutro (apenas indica presença de observações, sem veredicto)
+  const OBS_FG_HAS   = 'FFF7E6';  // amber claro quando há observações
+  const OBS_FONT_HAS = '5C3A00';
+
+  const obsIdx   = labels.indexOf('Observações Técnicas');
+  const CENTRE_C = new Set([0, 2, 3, 7, 9]);
+
+  // Row index helpers (relative to optional week row)
+  const WEEK_R      = WEEK_ROW_PRESENT ? 0 : -1;  // week label row index (or -1 if absent)
+  const DAY_HDR_R   = WEEK_ROW_PRESENT ? 1 : 0;   // day-of-week header row
+  const TEAM_START  = DAY_HDR_R + 1;              // first team row
+  const TEAM_END    = TEAM_START + 3;             // last team row (inclusive)
+  const SEP_R       = TEAM_END + 1;              // separator row
+
+  for (let R = 0; R < totalRows; R++) {
+    for (let C = 0; C < labels.length; C++) {
+      const cellRef = XLSX.utils.encode_cell({ r: R, c: C });
+      if (!ws1[cellRef]) ws1[cellRef] = { t: 's', v: '' };
+
+      if (R === WEEK_R && WEEK_ROW_PRESENT) {
+        // Week reference label row
+        ws1[cellRef].s = C === 0 ? {
+          font:      { name:'Calibri', sz:10, bold:true, color:{ rgb:'1F3864' } },
+          fill:      { patternType:'solid', fgColor:{ rgb:'DEEAF1' } },
+          alignment: { horizontal:'left', vertical:'center' },
+          border: bdr,
+        } : {
+          fill:  { patternType:'solid', fgColor:{ rgb:'DEEAF1' } },
+          border: bdr,
+        };
+      } else if (R === DAY_HDR_R) {
+        // Day header row (Time | Segunda | Terça | ...)
+        ws1[cellRef].s = {
+          font:      { name:'Calibri', sz:10, bold:true, color:{ rgb:'FFFFFF' } },
+          fill:      { patternType:'solid', fgColor:{ rgb:'1F3864' } },
+          alignment: { horizontal:'center', vertical:'center' },
+          border: bdr,
+        };
+      } else if (R >= TEAM_START && R <= TEAM_END) {
+        // SITRE team rows
+        ws1[cellRef].s = C === 0 ? mkSobStyle(R - TEAM_START) : mkSobDataStyle(R - TEAM_START);
+      } else if (R === SEP_R) {
+        // Separator row
+        ws1[cellRef].s = { fill: { patternType:'solid', fgColor:{ rgb:'E8EEF5' } }, border: bdr };
+      } else if (R === SOB_OFFSET) {
+        // GM header row
+        ws1[cellRef].s = hdrStyle;
+      } else {
+        // GM data rows — offset by SOB_OFFSET+1
+        const dataR = R - SOB_OFFSET - 1;
+        if (C === obsIdx && obsIdx !== -1) {
+          const meta = processedRows[dataR] ? processedRows[dataR]['_pa_meta'] : null;
+          const hasObs = meta && (meta.count || 0) > 0;
+          ws1[cellRef].s = {
+            font:      { name: 'Calibri', sz: 9, color: { rgb: hasObs ? OBS_FONT_HAS : '333333' } },
+            fill:      { patternType: 'solid', fgColor: { rgb: hasObs ? OBS_FG_HAS : (dataR % 2 === 0 ? 'EBF3FB' : 'FFFFFF') } },
+            alignment: { horizontal: 'left', vertical: 'top', wrapText: true },
+            border: bdr,
+          };
+        } else {
+          ws1[cellRef].s = mkRow(dataR % 2 === 0, CENTRE_C.has(C));
+        }
+      }
+    }
+  }
+
+  XLSX.utils.book_append_sheet(wb, ws1, 'GMs');
+
+  // ── Sheet 2: Responsabilidades ─────────────────────────────────
+  const teamDist = {};
+  processedRows.forEach(r => {
+    const v = r['Responsável'];
+    if (v && v !== '—') {
+      v.split(' + ').forEach(t => {
+        const clean = t.replace(/^Sobreaviso:\s*/i, 'Sobreaviso').trim();
+        teamDist[clean] = (teamDist[clean] || 0) + 1;
+      });
+    }
+  });
+  const teamSorted = Object.entries(teamDist).sort((a, b) => b[1] - a[1]);
+  const total = processedRows.length;
+
+  const sheet2Data = [
+    ['Time / Responsável', 'Qtd. GMs', '% do Total'],
+    ...teamSorted.map(([team, cnt]) => [team, cnt, Number((cnt / total * 100).toFixed(1))]),
+    ['', '', ''],
+    ['Total de GMs processadas', total, 100],
+  ];
+
+  const ws2 = XLSX.utils.aoa_to_sheet(sheet2Data);
+  ws2['!ref'] = `A1:C${sheet2Data.length}`;
+  ws2['!cols'] = [{ wch: 38 }, { wch: 16 }, { wch: 14 }];
+  ws2['!rows'] = [{ hpt: 26 }];
+
+  const bdr2 = JSON.parse(JSON.stringify(bdr));
+  const hdr2 = { font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: '1F3864' } }, alignment: { horizontal: 'center', vertical: 'center' }, border: bdr2 };
+  const lbl2 = (alt) => ({ font: { name: 'Calibri', sz: 10 }, fill: { patternType: 'solid', fgColor: { rgb: alt ? 'EBF3FB' : 'FFFFFF' } }, alignment: { horizontal: 'left', vertical: 'center' }, border: bdr2 });
+  const num2 = (alt) => ({ font: { name: 'Calibri', sz: 10 }, fill: { patternType: 'solid', fgColor: { rgb: alt ? 'EBF3FB' : 'FFFFFF' } }, alignment: { horizontal: 'center', vertical: 'center' }, border: bdr2 });
+  const tot2 = { font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '1F3864' } }, fill: { patternType: 'solid', fgColor: { rgb: 'BDD7EE' } }, alignment: { horizontal: 'center', vertical: 'center' }, border: bdr2 };
+
+  for (let R = 0; R < sheet2Data.length; R++) {
+    ws2['!rows'].push({ hpt: R === sheet2Data.length - 1 ? 22 : 20 });
+    const isHdr   = R === 0;
+    const isTotal = R === sheet2Data.length - 1;
+    const isEmpty = !sheet2Data[R][0] && !sheet2Data[R][1];
+    const alt     = R % 2 === 0;
+
+    for (let C = 0; C < 3; C++) {
+      const ref = XLSX.utils.encode_cell({ r: R, c: C });
+      if (!ws2[ref]) ws2[ref] = { t: 's', v: '' };
+      if (isEmpty) continue;
+      ws2[ref].s = isHdr ? hdr2 : isTotal ? tot2 : (C === 0 ? lbl2(alt) : num2(alt));
+    }
+    // Format % column
+    if (!isHdr && !isTotal && !isEmpty) {
+      const pRef = XLSX.utils.encode_cell({ r: R, c: 2 });
+      if (ws2[pRef]) ws2[pRef].z = '0.0';
+    }
+  }
+
+  XLSX.utils.book_append_sheet(wb, ws2, 'Responsabilidades');
+
+  const today = new Date().toLocaleDateString('pt-BR').replace(/\//g, '-');
+  XLSX.writeFile(wb,
+    fileName.replace(/\.(xlsx|xls|csv)$/i, '') + `_PROCESSADO_${today}.xlsx`,
+    { bookSST: false, cellStyles: true }
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// WORD EXPORT — ATA DE GMs (.docx via HTML→Blob)
+// Gera um documento Word profissional usando HTML estruturado.
+// O navegador reconhece o MIME type e o Word abre corretamente.
+// ═══════════════════════════════════════════════════════════════════
+function downloadWord() {
+  if (!processedRows.length) { alert('Carregue uma planilha primeiro.'); return; }
+
+  const today = new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'});
+  const h = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+
+  // ── Escala SITRE ───────────────────────────────────────────────
+  const ativos     = getSitreAtivos();
+  const DIAS_ORDER = ['Seg','Ter','Qua','Qui','Sex','Sab','Dom'];
+  const DIAS_PT    = {Seg:'Segunda',Ter:'Terça',Qua:'Quarta',Qui:'Quinta',Sex:'Sexta',Sab:'Sábado',Dom:'Domingo'};
+  const sobTeams   = [
+    {key:'app', label:'Aplicação'},{key:'ctx',label:'Citrix'},
+    {key:'m365',label:'M365/AD'}, {key:'inf',label:'Infraestrutura'},
+  ];
+
+  const diasComNome = DIAS_ORDER.filter(d => sobTeams.some(t => (ativos[t.key]||{})[d]));
+
+  const thCols = diasComNome.map(d =>
+    '<th style="padding:6pt 10pt;background:#1F3864;color:#fff;font-size:9pt;text-align:center;border:1px solid #BDD7EE;">'+(DIAS_PT[d]||d)+'</th>'
+  ).join('');
+
+  const tbRows = sobTeams.map((t,ti) => {
+    const bg = ti%2===0?'#FFFFFF':'#EBF3FB';
+    const isT = SITRE_TRANSFER[t.key];
+    const lbl = isT
+      ? '<b style="color:#2563eb">'+h(t.label)+'</b> <span style="font-size:8pt;color:#7c3aed">(Transferência)</span>'
+      : '<b>'+h(t.label)+'</b>';
+    const cells = diasComNome.map(d => {
+      const nome = (ativos[t.key]||{})[d]||'';
+      return '<td style="padding:5pt 10pt;border:1px solid #BDD7EE;text-align:center;font-size:9pt;background:'+bg+';">'+(nome?h(nome):'<span style="color:#bbb">—</span>')+'</td>';
+    }).join('');
+    return '<tr><td style="padding:5pt 10pt;border:1px solid #BDD7EE;font-size:9pt;background:'+bg+';">'+lbl+'</td>'+cells+'</tr>';
+  }).join('');
+
+  const escalaTable = diasComNome.length>0
+    ? '<table style="width:100%;border-collapse:collapse;margin-bottom:16pt;"><thead><tr>'
+      +'<th style="padding:6pt 10pt;background:#1F3864;color:#fff;font-size:9pt;text-align:left;border:1px solid #BDD7EE;width:20%">Time</th>'
+      +thCols+'</tr></thead><tbody>'+tbRows+'</tbody></table>'
+    : '<p style="color:#888;font-style:italic;font-size:9pt;">Nenhum analista configurado na escala SITRE.</p>';
+
+  // ── Blocos de GMs ──────────────────────────────────────────────
+  const gmBlocks = processedRows.map(r => {
+    const meta = r['_pa_meta'];
+    const hasObs = meta && (meta.count || 0) > 0;
+    const obsColor = hasObs ? '#7B4800' : '#333';
+    const obsBg    = hasObs ? '#FFF7E6' : '#EBF3FB';
+    const obsTxt = h(r['Observações Técnicas']||'—').replace(/\n/g,'<br>');
+    return '<table style="width:100%;border-collapse:collapse;margin-bottom:14pt;border:1px solid #BDD7EE;">'
+      +'<tr style="background:#1F3864;"><td colspan="4" style="padding:6pt 10pt;color:#fff;font-weight:bold;font-size:11pt;">GM '+h(r['Número GM'])+' — '+h(r['Assunto'])+'</td></tr>'
+      +'<tr style="background:#EBF3FB;"><td style="padding:5pt 8pt;width:18%;font-weight:bold;">Categoria:</td><td style="padding:5pt 8pt;width:32%;">'+h(r['Categoria'])+'</td><td style="padding:5pt 8pt;width:18%;font-weight:bold;">Responsável:</td><td style="padding:5pt 8pt;width:32%;">'+h(r['Responsável'])+'</td></tr>'
+      +'<tr><td style="padding:5pt 8pt;font-weight:bold;">Prev. Início:</td><td style="padding:5pt 8pt;">'+h(r['Prev. Início'])+'</td><td style="padding:5pt 8pt;font-weight:bold;">Prev. Fim:</td><td style="padding:5pt 8pt;">'+h(r['Prev. Fim'])+'</td></tr>'
+      +'<tr style="background:#EBF3FB;"><td style="padding:5pt 8pt;font-weight:bold;">Duração:</td><td style="padding:5pt 8pt;">'+h(r['Duração'])+'</td><td style="padding:5pt 8pt;font-weight:bold;">Resp. Técnico:</td><td style="padding:5pt 8pt;">'+h(r['Resp. Técnico'])+(r['Contato']?' ('+h(r['Contato'])+')'  :'')+'</td></tr>'
+      +'<tr><td colspan="4" style="padding:5pt 8pt;"><b>Sistemas:</b> '+h(r['Sistemas']||'—')+'</td></tr>'
+      +'<tr style="background:'+obsBg+';"><td style="padding:5pt 8pt;font-weight:bold;vertical-align:top;">Obs. Técnicas:</td><td colspan="3" style="padding:5pt 8pt;color:'+obsColor+';font-size:9pt;">'+obsTxt+'</td></tr>'
+      +'</table>';
+  }).join('\n');
+
+  // ── HTML do documento ──────────────────────────────────────────
+  const html = '<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><meta name="ProgId" content="Word.Document"><!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View></w:WordDocument></xml><![endif]--><style>@page{margin:2cm}body{font-family:Calibri,sans-serif;font-size:10pt;color:#1e293b}h1{font-size:16pt;text-align:center;color:#1F3864;margin-bottom:4pt}h2{font-size:12pt;color:#1F3864;border-bottom:2px solid #BDD7EE;padding-bottom:4pt;margin-top:18pt;margin-bottom:10pt}.footer{margin-top:24pt;font-size:9pt;color:#64748b;text-align:center;border-top:1px solid #cbd5e1;padding-top:8pt}</style></head><body>'
+    +'<h1>ATA DE GMs</h1>'
+    +'<p style="text-align:center;color:#64748b;font-size:9pt;margin-bottom:18pt;">Data de emissão: '+today+' &nbsp;|&nbsp; Total de GMs: '+processedRows.length+'</p>'
+    +'<h2>Escala de Sobreaviso da Semana</h2>'
+    +escalaTable
+    +'<h2>Detalhamento das GMs</h2>'
+    +gmBlocks
+    +'<div class="footer">Documento gerado automaticamente &nbsp;|&nbsp; '+today+'</div>'
+    +'</body></html>';
+
+  const blob = new Blob(['\ufeff', html], {type:'application/msword;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const todayFile = new Date().toLocaleDateString('pt-BR').replace(/\//g,'-');
+  a.download = fileName.replace(/\.(xlsx|xls|csv)$/i,'')+'_ATA_'+todayFile+'.doc';
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a); URL.revokeObjectURL(a.href);
+}
+function showStatus(msg, done=false) {
+  document.getElementById('statusBar').classList.add('show');
+  document.getElementById('statusText').textContent = msg;
+  const dot = document.getElementById('statusDot');
+  dot.style.background = done ? 'var(--green)' : 'var(--accent)';
+  dot.style.animation  = done ? 'none'         : 'pulse 1.4s infinite';
+}
+function hideStatus()  { document.getElementById('statusBar').classList.remove('show'); }
+function showError(m)  { const e=document.getElementById('errorBox'); e.textContent='⚠️ '+m; e.classList.add('show'); }
+function clearError()  { document.getElementById('errorBox').classList.remove('show'); }
+
+function resetApp() {
+  processedRows=[]; fileName=''; _lastWorkbook=null; _activeFilter=null;
+  ['statsGrid','chartSection','respSection','paBanner','previewSection','actions','emailPanel']
+    .forEach(id=>document.getElementById(id).classList.remove('show'));
+  document.getElementById('fileInput').value='';
+  clearError(); hideStatus();
+  const dot=document.getElementById('statusDot');
+  dot.style.background='var(--accent)'; dot.style.animation='pulse 1.4s infinite';
+}
+
+function reprocessar() {
+  if (!_lastWorkbook) { showStatus('⚠️ Nenhum arquivo carregado ainda.', false); return; }
+  const btn = document.getElementById('btnReprocess');
+  btn.classList.add('btn-reprocessing');
+  setTimeout(() => btn.classList.remove('btn-reprocessing'), 1100);
+  processWorkbook(_lastWorkbook, fileName);
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+// RESPONSÁVEIS (planilha auxiliar Login → Nome Completo + Time)
+// ═══════════════════════════════════════════════════════════════════
+let RESPONSAVEIS_MAP = {};   // { LOGIN_UPPER: { nome, time } }
+let RESPONSAVEIS_FILE = '';
+
+function _normLogin(v) {
+  return String(v||'').trim().toUpperCase();
+}
+
+function lookupResponsavel(login) {
+  const k = _normLogin(login);
+  if (!k) return null;
+  return RESPONSAVEIS_MAP[k] || null;
+}
+
+// Retorna texto enriquecido para exibição/exportação. Mantém valor original
+// quando não encontrado.
+function enrichExecutor(login) {
+  const orig = String(login||'').trim();
+  if (!orig) return { text: orig, found: false, info: null };
+  const info = lookupResponsavel(orig);
+  if (!info) return { text: orig, found: false, info: null, original: orig };
+  const parts = [info.nome];
+  if (info.time) parts.push('[' + info.time + ']');
+  return { text: parts.join(' '), found: true, info, original: orig };
+}
+
+function handleRespFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array',raw:true});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const raw = XLSX.utils.sheet_to_json(ws, { defval:'', raw:true });
+      const km = {};
+      if (raw.length) Object.keys(raw[0]).forEach(k => { km[normKey(k)] = k; });
+      const kLogin = km['login'] || km['usuario'] || km['user'] || km['matricula'];
+      const kNome  = km['nome_completo'] || km['nome'] || km['nomecompleto'];
+      const kTime  = km['time'] || km['equipe'] || km['area'] || km['squad'];
+      if (!kLogin || !kNome) {
+        showError('Planilha de responsáveis precisa das colunas "Login" e "Nome Completo" (e opcionalmente "Time").');
+        return;
+      }
+      const map = {};
+      let count = 0;
+      for (const r of raw) {
+        const login = _normLogin(r[kLogin]);
+        const nome  = String(r[kNome]||'').trim();
+        const time  = kTime ? String(r[kTime]||'').trim() : '';
+        if (!login || !nome) continue;
+        map[login] = { nome, time };
+        count++;
+      }
+      RESPONSAVEIS_MAP = map;
+      RESPONSAVEIS_FILE = file.name;
+      const el = document.getElementById('respFileStatus');
+      if (el) el.innerHTML = '✅ <b>' + count + '</b> responsáveis carregados de <i>' + file.name + '</i>. ' +
+        (processedRows.length ? '<a href="#" onclick="reprocessar();return false;" style="color:var(--accent);">Reprocessar GMs ↻</a>' : 'Carregue as GMs para aplicar.');
+      // Re-render preview if already processed
+      if (processedRows.length && _lastWorkbook) {
+        reprocessar();
+      }
+    } catch(err) {
+      showError('Erro ao ler planilha de responsáveis: ' + err.message);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const fi = document.getElementById('fileInputResp');
+  if (fi) fi.addEventListener('change', e => { if (e.target.files[0]) handleRespFile(e.target.files[0]); });
+  const dzr = document.getElementById('dropzoneResp');
+  if (dzr) {
+    dzr.addEventListener('click', e => {
+      if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT')
+        document.getElementById('fileInputResp').click();
+    });
+    dzr.addEventListener('dragover',  e => { e.preventDefault(); dzr.classList.add('drag-over'); });
+    dzr.addEventListener('dragleave', () => dzr.classList.remove('drag-over'));
+    dzr.addEventListener('drop',      e => {
+      e.preventDefault(); dzr.classList.remove('drag-over');
+      if (e.dataTransfer.files[0]) handleRespFile(e.dataTransfer.files[0]);
+    });
+  }
+});
+
+function handleFile(file) {
+  showStatus('Lendo arquivo…');
+  ['statsGrid','chartSection','respSection','paBanner','previewSection','actions','emailPanel']
+    .forEach(id=>document.getElementById(id).classList.remove('show'));
+  clearError();
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      processWorkbook(
+        XLSX.read(new Uint8Array(e.target.result), {type:'array',raw:true}),
+        file.name
+      );
+    } catch(err) { showError('Erro ao ler o arquivo: '+err.message); hideStatus(); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+document.getElementById('fileInput').addEventListener('change', e => {
+  if (e.target.files[0]) handleFile(e.target.files[0]);
+});
+const dz = document.getElementById('dropzone');
+dz.addEventListener('dragover',  e => { e.preventDefault(); dz.classList.add('drag-over'); });
+dz.addEventListener('dragleave', ()  => dz.classList.remove('drag-over'));
+dz.addEventListener('drop',      e  => {
+  e.preventDefault(); dz.classList.remove('drag-over');
+  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// EMAIL ENGINE
+// ═══════════════════════════════════════════════════════════════════
+
+// Sections: ordem do e-mail → array de palavras-chave do campo Responsável
+const EMAIL_SECTIONS = [
+  { title:'TRANSFERÊNCIAS -  SITRE',        keys:['sobreaviso'] },
+  { title:'APPS - APLICAÇÃO',               keys:['aplicação'] },
+  { title:'APPS  - INFRA M365 e AD',        keys:['m365','m365/ad','ad:','rogerio','rogério'] },
+  { title:'APPS - CITRIX',                  keys:['citrix'] },
+  { title:'DC - CLOUD',                     keys:['cloud'] },
+  { title:'DC - INFRA',                     keys:['infra'] },
+  { title:'SUPORTE TELEFONIA E REDES',      keys:['redes'] },
+  { title:'BANCO DE DADOS',                 keys:['banco'] },
+  { title:'SEGURANÇA Sustentação + ESEG',   keys:['segurança','seguranca'] },
+  { title:'OT',                             keys:['ot'] },
+  { title:'BACK OFFICE',                    keys:['back office','backoffice'] },
+  { title:'BACKUP',                         keys:['backup'] },
+  { title:'DEV',                            keys:['sist.terceiros','dev:','digital:','voltz:'] },
+  { title:'CANCELADA',                      keys:['cancelada','cancelado'] },
+];
+
+function rowMatchesSection(resp, keys) {
+  const r = (resp||'').toLowerCase();
+  return keys.some(k => r.includes(k));
+}
+
+// Default sobreaviso infra rows based on a reference week pattern
+const DEFAULT_SOB_INFRA = [
+  { periodo:'xx/xx 22:00 - segunda → xx/xx 07:30 - terça',   analista:'' },
+  { periodo:'xx/xx 22:00 - terça → xx/xx 07:30 - quarta',    analista:'' },
+  { periodo:'xx/xx 22:00 - quarta → xx/xx 07:30 - quinta',   analista:'' },
+  { periodo:'xx/xx 22:00 - quinta → xx/xx 07:30 - sexta',    analista:'' },
+  { periodo:'xx/xx 22:00 - sexta → xx/xx 07:30 - sábado',    analista:'' },
+  { periodo:'xx/xx 07:30 - sábado → xx/xx 07:30 - domingo',  analista:'' },
+  { periodo:'xx/xx 07:30 - domingo → xx/xx 07:30 - segunda', analista:'' },
+];
+
+let sobRowsData = [];
+
+function initSobRows() {
+  sobRowsData = DEFAULT_SOB_INFRA.map(r => ({...r}));
+  renderSobRows();
+}
+
+function renderSobRows() {
+  const container = document.getElementById('sobRows');
+  container.innerHTML = sobRowsData.map((row, i) => `
+    <div class="sob-row-item">
+      <input class="sob-row-input" placeholder="Período (ex: 16/03 22:00 → 17/03 07:30)"
+             value="${esc(row.periodo)}" onchange="sobRowsData[${i}].periodo=this.value">
+      <input class="sob-row-input" placeholder="Analista" style="grid-column:span 2"
+             value="${esc(row.analista)}" onchange="sobRowsData[${i}].analista=this.value">
+      <button class="sob-remove-btn" onclick="removeSobRow(${i})">✕</button>
+    </div>`).join('');
+}
+
+function addSobRow() {
+  sobRowsData.push({ periodo:'', analista:'' });
+  renderSobRows();
+}
+
+function removeSobRow(i) {
+  sobRowsData.splice(i, 1);
+  renderSobRows();
+}
+
+function toggleEmailPanel() {
+  const panel = document.getElementById('emailPanel');
+  const isShowing = panel.classList.contains('show');
+  if (isShowing) { panel.classList.remove('show'); return; }
+  panel.classList.add('show');
+  if (sobRowsData.length === 0) initSobRows();
+  generateEmailPreview();
+  panel.scrollIntoView({ behavior:'smooth', block:'start' });
+}
+
+// Format a single GM row for the email body
+function gmToEmailLine(row) {
+  const num  = row['Número GM']      || '';
+  const desc = row['Assunto']        || '';
+  const solic= row['Solicitante']    || '';       // login solicitante
+  const resp = row['Resp. Técnico']  || '';       // login responsável técnico
+  const tel  = row['Contato']        || '';
+  const aber = row['Data Solicitação']|| '';
+  const ini  = row['Prev. Início']   || '';
+  const fim  = row['Prev. Fim']      || '';
+  const cat  = row['Categoria']      || '';
+  const respo= row['Responsável']    || '';
+  const sis  = row['Sistemas']       || '';
+
+  // Build the line matching the email template layout
+  // Tab-separated like the original
+  return `\t${num}\t${desc}\t${solic}\t${resp}\t${tel}\t${aber}\t${ini}\t${fim}\t${cat}\t${respo}\t${sis}`;
+}
+
+function generateEmailPreview() {
+  if (!processedRows.length) {
+    document.getElementById('emailPreview').textContent = '⚠️ Carregue uma planilha primeiro.';
+    return;
+  }
+
+  const dataEnvio     = document.getElementById('ef_dataEnvio').value   || '[DATA DO ENVIO]';
+  const periodo       = document.getElementById('ef_periodo').value      || '[PERÍODO]';
+  const analistaApp   = document.getElementById('ef_analistaApp').value  || '[ANALISTA APLICAÇÃO]';
+  const analistaM365  = document.getElementById('ef_analistaM365').value || '[ANALISTA M365/AD]';
+  const analistaCitrix= document.getElementById('ef_analistaCitrix').value|| '[ANALISTA CITRIX]';
+
+  const lines = [];
+
+  // ── Cabeçalho ────────────────────────────────────────────────────
+  lines.push(`Boa tarde, @Equipe Suporte Datacenter e @Coordenação Infraestrutura de Aplicações!`);
+  lines.push(``);
+  lines.push(`Seguem os sobreavisos desta semana:`);
+  lines.push(``);
+
+  // ── Tabela de sobreavisos ────────────────────────────────────────
+  lines.push(`Equipe\t\t\t\tAnalista\t`);
+
+  // Infraestrutura turnos
+  sobRowsData.forEach((row, i) => {
+    const partes = (row.periodo||'').split('→');
+    const ini    = (partes[0]||'').trim();
+    const fim    = (partes[1]||'').trim();
+    const prefix = i === 0 ? 'Infraestrutura' : '';
+    lines.push(`${prefix}\t${ini}\t${fim}\t${row.analista || '[ANALISTA]'}\t`);
+  });
+
+  // Aplicação (transferência)
+  lines.push(`Aplicação\tDo dia ${periodo}\t${analistaApp}\tTRANSFERÊNÇA`);
+  lines.push(`M365/AD\t\t${analistaM365}\t`);
+  lines.push(`Citrix\t\t${analistaCitrix}\t`);
+  lines.push(``);
+  lines.push(``);
+  lines.push(`Segue em anexo e abaixo as GMs da semana:`);
+  lines.push(``);
+
+  // ── Cabeçalho da tabela de GMs ────────────────────────────────
+  lines.push(`\tNúmero\tDescrição\tSolicitante\tLogins\tTelefone\tData de Abertura\tImplantação Início\tImplantação Fim\tCategoria\tResponsável\tSistemas\t`);
+
+  // ── Seções de GMs ─────────────────────────────────────────────
+  EMAIL_SECTIONS.forEach(section => {
+    const sectionRows = processedRows.filter(r =>
+      rowMatchesSection(r['Responsável'], section.keys)
+    );
+    if (sectionRows.length === 0) return;
+
+    lines.push(`${section.title}\t${sectionRows[0] ? gmToEmailLine(sectionRows[0]).replace(/^\t/,'') : ''}`);
+    sectionRows.slice(1).forEach(r => lines.push(gmToEmailLine(r)));
+    lines.push(`\t \t \t \t \t \t \t \t \t \t \t\t`);
+    lines.push(``);
+  });
+
+  lines.push(`Atenciosamente.`);
+
+  const txt = lines.join('\n');
+  document.getElementById('emailPreview').textContent = txt;
+  return txt;
+}
+
+function downloadEmailTxt() {
+  const txt = generateEmailPreview();
+  if (!txt) return;
+  const blob = new Blob([txt], { type:'text/plain;charset=utf-8' });
+  const a    = document.createElement('a');
+  a.href     = URL.createObjectURL(blob);
+  const today = new Date().toLocaleDateString('pt-BR').replace(/\//g,'-');
+  a.download = `Email_GMs_${today}.txt`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function copyEmail() {
+  const txt = document.getElementById('emailPreview').textContent;
+  if (!txt) return;
+  navigator.clipboard.writeText(txt).then(() => {
+    const btn = event.target;
+    btn.textContent = '✅ Copiado!';
+    setTimeout(() => { btn.textContent = '📋 Copiar texto'; }, 2000);
+  });
+}
+
+// Init sob rows on load so they're ready
+document.addEventListener('DOMContentLoaded', () => { initSobRows(); });
+</script>
+</body>
+</html>
