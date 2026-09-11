@@ -256,6 +256,41 @@ body{
 .m3-field > input:focus + span{color:var(--primary);}
 .m3-field.dense > input{height:44px;padding:16px 12px 4px;font-size:13px;}
 
+/* ═══ SWITCH ═══ */
+.m3-switch{display:inline-flex;align-items:center;gap:12px;cursor:pointer;user-select:none;}
+.m3-switch input{position:absolute;opacity:0;width:0;height:0;}
+.m3-switch .track{
+  position:relative;flex-shrink:0;width:52px;height:32px;
+  background:var(--surface-c-highest);border:2px solid var(--outline);
+  border-radius:var(--sh-full);
+  transition:background-color var(--dur-short) var(--motion-emphasized),
+             border-color var(--dur-short) var(--motion-emphasized);
+}
+.m3-switch .thumb{
+  position:absolute;top:50%;left:6px;width:16px;height:16px;
+  background:var(--outline);border-radius:var(--sh-full);
+  transform:translateY(-50%);
+  transition:left var(--dur-medium) var(--motion-spring),
+             width var(--dur-medium) var(--motion-spring),
+             height var(--dur-medium) var(--motion-spring),
+             background-color var(--dur-short) var(--motion-emphasized);
+}
+.m3-switch input:checked + .track{background:var(--primary);border-color:var(--primary);}
+.m3-switch input:checked + .track .thumb{left:26px;width:24px;height:24px;background:var(--on-primary);}
+.m3-switch input:focus-visible + .track{outline:3px solid var(--primary);outline-offset:3px;}
+.m3-switch .txt{font-size:14px;font-weight:500;}
+.m3-switch .txt small{display:block;font-size:12px;font-weight:400;color:var(--on-surface-variant);}
+
+/* aviso de GMs fora da janela */
+.week-warn{
+  display:none;align-items:center;gap:12px;flex-wrap:wrap;
+  margin-top:14px;padding:14px 16px;border-radius:var(--sh-m);
+  background:var(--warning-container);color:var(--on-warning-container);
+  font-size:13px;line-height:19px;
+}
+.week-warn.show{display:flex;}
+.week-warn .grow{flex:1;min-width:200px;}
+
 /* ═══ DROPZONE ═══ */
 .dropzone{
   position:relative;overflow:hidden;isolation:isolate;
@@ -611,6 +646,16 @@ td:has(.obs-cell){white-space:normal;vertical-align:top;}
       </label>
     </div>
     <div id="weekDetected" style="display:none;margin-top:12px;font-size:12px;color:var(--tertiary);"></div>
+
+    <label class="m3-switch" style="margin-top:18px;">
+      <input type="checkbox" id="filtroSemana" onchange="onFiltroSemanaChange()">
+      <span class="track"><span class="thumb"></span></span>
+      <span class="txt">Processar apenas GMs desta semana
+        <small>Descarta GMs cuja previsão de início cai fora da janela acima. Deixe desligado se o arquivo já vem filtrado.</small>
+      </span>
+    </label>
+
+    <div class="week-warn" id="weekWarn"></div>
   </section>
 
   <!-- ═══ 2. ESCALA DE SOBREAVISO ═══ -->
@@ -1320,6 +1365,22 @@ function dateToStr(d) {
 
 function fmtDate(v) { return dateToStr(parseDateFixed(v)); }
 
+/**
+ * A GM cai dentro da semana de referência?
+ *
+ * Compara só a data de início da janela de implantação, ignorando a
+ * hora. Sem data na GM ou sem semana informada devolve true: descartar
+ * o que não se consegue julgar seria pior que deixar passar.
+ */
+function dentroDaSemana(iniDate, semIni, semFim) {
+  if (!iniDate || !semIni || !semFim) return true;
+  const a = semIni.split('-').map(Number);
+  const b = semFim.split('-').map(Number);
+  if (a.length !== 3 || b.length !== 3) return true;
+  const dia = Date.UTC(iniDate.getUTCFullYear(), iniDate.getUTCMonth(), iniDate.getUTCDate());
+  return dia >= Date.UTC(a[0], a[1]-1, a[2]) && dia <= Date.UTC(b[0], b[1]-1, b[2]);
+}
+
 function computeDuracao(iniRaw, fimRaw) {
   const ini = parseDateFixed(iniRaw);
   const fim = parseDateFixed(fimRaw);
@@ -1856,7 +1917,15 @@ function processRows(raw, name) {
     'duracao_prevista','prioridade','responsavel_por_execucao',
     'processos_envolvidos','lideranca','resultado','tipo_grupo_gestao'];
 
-  let cancelled = 0;
+  // Filtro por semana — rede de segurança para arquivos que trazem
+  // mais do que a semana corrente. Desligado por padrão: o arquivo
+  // costuma já vir filtrado, e descartar em silêncio é pior que exibir.
+  const semIni = iniRefEl ? iniRefEl.value : '';
+  const semFim = fimRefEl ? fimRefEl.value : '';
+  const filtroEl      = document.getElementById('filtroSemana');
+  const filtrarSemana = !!(filtroEl && filtroEl.checked) && !!semIni && !!semFim;
+
+  let cancelled = 0, foraSemana = 0;
   const rows = [];
 
   for (const rr of raw) {
@@ -1887,11 +1956,15 @@ function processRows(raw, name) {
     // disponível para o motor de responsáveis.
     if (!String(mid['descricao'] || '').trim()) mid['_textoFallback'] = mid['assunto'];
 
+    // Data de início: define a janela e também o recorte da semana
+    const iniDateObj = parseDateFixed(mid['previsao_implantacao_inicio']);
+    if (!dentroDaSemana(iniDateObj, semIni, semFim)) {
+      foraSemana++;
+      if (filtrarSemana) continue;
+    }
+
     // Pre-compute approval — needs mid fully populated first
     const preAprov = computePreAprovacao(mid);
-
-    // Pre-compute date object for day checks
-    const iniDateObj = parseDateFixed(mid['previsao_implantacao_inicio']);
 
     // Solicitante validation
     const solicitanteCheck = validarSolicitante(mid['solicitante']);
@@ -2008,7 +2081,26 @@ function processRows(raw, name) {
   const comObs        = rows.filter(r => (r['_pa_meta']?.count || 0) > 0).length;
   const semObs        = rows.length - comObs;
 
-  document.getElementById('cTotal').textContent   = rows.length + cancelled;
+  // Aviso: GMs fora da janela. Sempre contadas, mesmo com o filtro
+  // desligado — é justamente o caso que o usuário precisa enxergar.
+  const warn = document.getElementById('weekWarn');
+  if (warn) {
+    if (foraSemana > 0 && semIni && semFim) {
+      const plural = foraSemana === 1 ? 'GM está' : 'GMs estão';
+      warn.innerHTML = filtrarSemana
+        ? '<span>🗂️</span><span class="grow"><b>' + foraSemana + ' ' + plural +
+          '</b> fora da semana de referência e ' + (foraSemana === 1 ? 'foi descartada' : 'foram descartadas') + '.</span>'
+        : '<span>⚠️</span><span class="grow"><b>' + foraSemana + ' ' + plural +
+          '</b> fora da semana de referência, mas ' + (foraSemana === 1 ? 'foi mantida' : 'foram mantidas') +
+          '. Ligue o filtro acima para descartar.</span>';
+      warn.classList.add('show');
+    } else {
+      warn.classList.remove('show');
+      warn.innerHTML = '';
+    }
+  }
+
+  document.getElementById('cTotal').textContent   = rows.length + cancelled + (filtrarSemana ? foraSemana : 0);
   document.getElementById('cExport').textContent  = rows.length;
   document.getElementById('cCancel').textContent  = cancelled;
   document.getElementById('cNoResp').textContent  = noResp;
@@ -2044,7 +2136,9 @@ function processRows(raw, name) {
 
   renderWhy(rows);
   renderTable(rows);
-  showStatus(`${rows.length} GMs processadas · ${cancelled} canceladas excluídas`, true);
+  showStatus(
+    `${rows.length} GMs processadas · ${cancelled} canceladas excluídas`
+    + (filtrarSemana && foraSemana ? ` · ${foraSemana} fora da semana` : ''), true);
   document.getElementById('actions').classList.add('show');
 }
 
@@ -2631,6 +2725,11 @@ function resetApp() {
   clearError(); hideStatus();
   const dot=document.getElementById('statusDot');
   dot.style.background='var(--accent)'; dot.style.animation='pulse 1.4s infinite';
+}
+
+/** O switch da semana só reprocessa se já houver um arquivo carregado. */
+function onFiltroSemanaChange() {
+  if (_lastRaw) reprocessar();
 }
 
 function reprocessar() {
