@@ -546,11 +546,35 @@ function respFromDescricao(raw, existing) {
   return t;
 }
 
+// Categoria → time. Usado pela grade de GMs, onde não existem as colunas
+// "Sistemas" e "Agrupamento" e a categoria é a única classificação formal.
+const CATEGORIA_TEAMS = [
+  [/telefonia|redes/,            'Redes'],
+  [/banco de dados/,             'Banco'],
+  [/citrix/,                     'Citrix'],
+  [/infraestrutura/,             'Infra'],
+  [/sistema/,                    'Aplicação'],
+  [/seguran/,                    'Segurança'],
+  [/cloud/,                      'Cloud'],
+];
+
+function respFromCategoria(raw) {
+  const t = new Set();
+  const s = String(raw||'').toLowerCase().trim();
+  if (!s || s === 'nan') return t;
+  for (const [re, team] of CATEGORIA_TEAMS) if (re.test(s)) t.add(team);
+  return t;
+}
+
 function computeResponsavel(row) {
   const t1 = respFromSistema(row['sistemas']);
   const t2 = respFromAgrupamento(row['agrupamento']);
   const sf  = new Set([...t1, ...t2]);
-  const t3  = respFromDescricao(row['descricao'], sf);
+  // Sem sistemas/agrupamento, a categoria assume o papel de classificação.
+  if (sf.size === 0) respFromCategoria(row['categoria']).forEach(t => sf.add(t));
+  // Idem para o texto livre: descrição quando existe, senão o assunto.
+  const texto = String(row['descricao']||'').trim() || String(row['_textoFallback']||'');
+  const t3  = respFromDescricao(texto, sf);
   const all = new Set([...sf, ...t3]);
   if (all.size === 0) return '—';
   const ordered = TEAM_ORDER.filter(t => all.has(t));
@@ -609,7 +633,10 @@ const COMM_KW = [
 //  • Sem redundância (uma única linha por tópico — ex.: duração consolidada).
 //  • Apenas tópicos relevantes.
 function computePreAprovacao(row) {
-  const sistemas = String(row['sistemas']    || '').toLowerCase();
+  // Sem coluna "Sistemas", o assunto é a melhor fonte para reconhecer
+  // sistemas críticos e validar a escala de execução.
+  const sistemas = (String(row['sistemas'] || '').trim()
+                    || String(row['_textoFallback'] || '')).toLowerCase();
   const demanda  = String(row['demandas']    || '').toLowerCase();
   const categ    = String(row['categoria']   || '').toLowerCase();
   const durPrev  = parseFloat(String(row['duracao_prevista'] || '0').replace(',','.')) || 0;
@@ -631,6 +658,18 @@ function computePreAprovacao(row) {
   if (durH !== null && durH >= 10) {
     const fmt = durH % 1 === 0 ? durH.toFixed(0) : durH.toFixed(1);
     obs.push(`Execução prevista de ${fmt} horas`);
+  }
+
+  // ── Data de implantação implausível (erro de digitação na origem) ──
+  // Ex.: GM solicitada em 2026 com previsão para 2926.
+  {
+    const solDate = parseDateFixed(row['data_solicitacao']);
+    if (iniDate && solDate) {
+      const diasDeDiferenca = (iniDate - solDate) / 86400000;
+      if (diasDeDiferenca > 365) {
+        obs.push(`Previsão de implantação implausível (${dateToStr(iniDate).slice(0,10)}) — verificar data na origem`);
+      }
+    }
   }
 
   // ── Início em horário comercial ────────────────────────────────
@@ -737,6 +776,70 @@ function setWeekReference(iniStr, fimStr) {
   if (m) { _refYear = parseInt(m[1]); _refMonth = parseInt(m[2]); }
 }
 
+// ── Detecção automática de inversão mês/dia ──────────────────────
+// Nem toda exportação do SIGMD vem com mês e dia trocados: a grade de
+// GMs (colunas dthslc / dthpvs_ipl) traz seriais corretos.
+//
+// Discriminador: quando uma exportação está SEMPRE invertida, o valor
+// gravado no lugar do dia nunca pode passar de 12 — caso contrário o
+// próprio serial seria inválido. Logo, se várias linhas trazem dia > 12,
+// o arquivo comprovadamente NÃO está invertido.
+//
+//   false = comprovadamente sem inversão
+//   null  = indeterminado → mantém o comportamento legado (inverte)
+let _swapDetected = null;
+
+/** Extrai [slotMes, slotDia] de um valor de data, sem corrigir nada. */
+function _rawDateSlots(v) {
+  if (v === '' || v === null || v === undefined) return null;
+  if (typeof v === 'number') {
+    if (!isFinite(v) || v <= 0) return null;
+    const d = new Date(Math.round((v - 25569) * 86400 * 1000));
+    if (isNaN(d.getTime())) return null;
+    return [d.getUTCMonth() + 1, d.getUTCDate()];
+  }
+  if (v instanceof Date || (typeof v === 'object' && typeof v.getMonth === 'function')) {
+    if (isNaN(v.getTime())) return null;
+    return [v.getUTCMonth() + 1, v.getUTCDate()];
+  }
+  const m = String(v).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? [parseInt(m[2]), parseInt(m[3])] : null;
+}
+
+/**
+ * Analisa as colunas de data da planilha inteira e decide se há inversão.
+ * Chamado uma vez por processamento, antes de formatar qualquer linha.
+ */
+function detectDateSwap(raw, dateKeys) {
+  _swapDetected = null;
+  let diaMaiorQue12 = 0;
+  for (const row of raw) {
+    for (const k of dateKeys) {
+      const slots = _rawDateSlots(row[k]);
+      if (slots && slots[1] > 12) diaMaiorQue12++;
+    }
+  }
+  // 3+ ocorrências descartam ruído de célula corrompida isolada.
+  if (diaMaiorQue12 >= 3) _swapDetected = false;
+  return { swapped: _swapDetected !== false, evidencias: diaMaiorQue12 };
+}
+
+/**
+ * Decide mês e dia reais a partir dos dois valores lidos da planilha.
+ * Ordem de prioridade: evidência da própria data → detecção na planilha
+ * inteira → semana de referência → padrão legado (inverte).
+ */
+function _resolveDayMonth(rawM, rawD) {
+  if (rawM > 12 && rawD <= 12) return { month: rawD, day: rawM };  // rawM só pode ser dia
+  if (rawD > 12 && rawM <= 12) return { month: rawM, day: rawD };  // rawD só pode ser dia
+  if (_swapDetected === false)  return { month: rawM, day: rawD };  // planilha sem inversão
+  if (_refMonth > 0) {
+    if (rawM === _refMonth) return { month: rawM, day: rawD };
+    if (rawD === _refMonth) return { month: rawD, day: rawM };
+  }
+  return { month: rawD, day: rawM };                                // SIGMD legado
+}
+
 function parseDateFixed(v) {
   if (v === '' || v === null || v === undefined) return null;
 
@@ -744,40 +847,28 @@ function parseDateFixed(v) {
 
   if (typeof v === 'number') {
     // Serial numérico do Excel
+    if (!isFinite(v) || v <= 0) return null;
     const ms = Math.round((v - 25569) * 86400 * 1000);
     const d  = new Date(ms);
+    if (isNaN(d.getTime())) return null;
     year  = d.getUTCFullYear();
-    // Serials SIGMD: mês e dia sempre invertidos
-    month = d.getUTCDate();
-    day   = d.getUTCMonth() + 1;
     hour  = d.getUTCHours();
     min   = d.getUTCMinutes();
+    // Inversão mês/dia só é aplicada quando a planilha realmente exige
+    const r = _resolveDayMonth(d.getUTCMonth() + 1, d.getUTCDate());
+    month = r.month; day = r.day;
   } else if (v instanceof Date || (typeof v === 'object' && v !== null && typeof v.getMonth === 'function')) {
     // JS Date object entregue pelo SheetJS (células tipo 'd')
     // O SheetJS armazena datas como UTC — usamos métodos UTC para extrair
-    // PORÉM o SIGMD inverte mês e dia, então aplicamos a mesma lógica de swap
+    if (isNaN(v.getTime())) return null;
     const rawM = v.getUTCMonth() + 1; // "mês" conforme lido (pode ser dia real)
     const rawD = v.getUTCDate();       // "dia" conforme lido (pode ser mês real)
     year = v.getUTCFullYear();
     hour = v.getUTCHours();
     min  = v.getUTCMinutes();
-    // Aplica a mesma lógica de semana de referência
-    if (rawM > 12) {
-      day = rawM; month = rawD; // rawM é dia
-    } else if (rawD > 12) {
-      month = rawM; day = rawD; // rawD é dia, sem swap
-    } else if (_refMonth > 0) {
-      if (rawM === _refMonth) {
-        month = rawM; day = rawD; // sem swap
-      } else if (rawD === _refMonth) {
-        month = rawD; day = rawM; // swap
-      } else {
-        month = rawD; day = rawM; // fallback: swap (SIGMD legado)
-      }
-    } else {
-      // Sem referência: swap (SIGMD legado como padrão)
-      month = rawD; day = rawM;
-    }
+    // Aplica a mesma decisão usada em todos os formatos
+    const r = _resolveDayMonth(rawM, rawD);
+    month = r.month; day = r.day;
   } else {
     // String — tenta ISO YYYY-MM-DD HH:MM ou outros formatos
     const s = String(v).trim();
@@ -801,21 +892,8 @@ function parseDateFixed(v) {
     hour = parseInt(m[4]);
     min  = parseInt(m[5]);
 
-    if (p2 > 12) {
-      day = p2; month = p3;
-    } else if (p3 > 12) {
-      month = p2; day = p3;
-    } else if (_refMonth > 0) {
-      if (p2 === _refMonth) {
-        month = p2; day = p3;
-      } else if (p3 === _refMonth) {
-        month = p3; day = p2;
-      } else {
-        month = p3; day = p2; // fallback swap
-      }
-    } else {
-      month = p3; day = p2; // SIGMD legado
-    }
+    const r = _resolveDayMonth(p2, p3);
+    month = r.month; day = r.day;
   }
 
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
@@ -1206,6 +1284,53 @@ const normKey = k => String(k||'').toLowerCase()
   .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
   .replace(/\s+/g,'_').replace(/[^a-z0-9_]/g,'').trim();
 
+// ═══════════════════════════════════════════════════════════
+// ALIASES DE COLUNA
+// O SIGMD exporta em dois layouts diferentes:
+//   • Relatório detalhado — cabeçalhos em português ("Nº Mudança", "Assunto"…)
+//   • Grade de GMs        — códigos internos do banco ("numslc_mud", "dscast"…)
+// O nome canônico é sempre tentado primeiro; os aliases só entram
+// quando ele não existe, então planilhas antigas seguem inalteradas.
+// ═══════════════════════════════════════════════════════════
+const COLUMN_ALIASES = {
+  n_mudanca:                   ['numslc_mud','numero_gm','num_gm','numero_da_mudanca','num_mudanca'],
+  assunto:                     ['dscast','assunto_da_mudanca','titulo'],
+  descricao:                   ['dscmud','dscdet','descricao_da_mudanca','detalhamento'],
+  solicitante:                 ['sglusu_slc','login_solicitante','usuario_solicitante'],
+  responsavel_tecnico:         ['sglusu_res','sglusu_tec','login_responsavel'],
+  contato_responsavel_tecnico: ['numram_slc','ramal','telefone','contato'],
+  data_solicitacao:            ['dthslc','data_da_solicitacao','dt_solicitacao'],
+  previsao_implantacao_inicio: ['dthpvs_ipl','dthini_ipl','previsao_de_implantacao','dt_previsao_implantacao'],
+  previsao_implantacao_fim:    ['dthfim_ipl','dthpvs_fim','fim_da_implantacao'],
+  situacao:                    ['dscsit_slc','descricao_situacao','status'],
+  categoria:                   ['dsccat','categoria_da_mudanca','tipo'],
+  sistemas:                    ['dscsis','sistema','sistemas_impactados'],
+  agrupamento:                 ['dscagr','grupo','agrupamento_da_mudanca'],
+  demandas:                    ['dscdmd','demanda','tipo_de_demanda'],
+  duracao_prevista:            ['durpvs','duracao','tempo_previsto'],
+  prioridade:                  ['codpri','dscpri','criticidade'],
+  responsavel_por_execucao:    ['sglusu_exe','login_executor','executor'],
+};
+
+// Campos sem os quais a planilha não é reconhecível como export de GMs
+const REQUIRED_FIELDS = ['n_mudanca','assunto'];
+
+/** Constrói o resolvedor de colunas para um conjunto de cabeçalhos. */
+function buildResolver(headers) {
+  const keyMap = {};
+  headers.forEach(k => { keyMap[normKey(k)] = k; });
+  const resolve = src => {
+    const direct = keyMap[normKey(src)];
+    if (direct) return direct;
+    for (const alt of (COLUMN_ALIASES[src] || [])) {
+      const k = keyMap[normKey(alt)];
+      if (k) return k;
+    }
+    return null;
+  };
+  return { keyMap, resolve };
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // STATE
 // ═══════════════════════════════════════════════════════════════════
@@ -1227,9 +1352,24 @@ function processWorkbook(wb, name) {
   if (!raw || raw.length === 0) { showError('Planilha vazia ou sem dados.'); hideStatus(); return; }
 
   // ── Lê semana de referência e define correção de mês ──────────
-  const keyMap = {};
-  Object.keys(raw[0]).forEach(k => { keyMap[normKey(k)] = k; });
-  const resolve = src => keyMap[normKey(src)] || null;
+  // Cabeçalhos: varre algumas linhas porque colunas totalmente vazias
+  // podem não aparecer na primeira.
+  const headers = [...new Set(raw.slice(0, 50).flatMap(r => Object.keys(r)))];
+  const { keyMap, resolve } = buildResolver(headers);
+
+  // ── Layout reconhecido? ────────────────────────────────────────
+  const faltando = REQUIRED_FIELDS.filter(f => !resolve(f));
+  if (faltando.length) {
+    const LABEL = { n_mudanca:'Número da GM', assunto:'Assunto' };
+    showError(
+      'Layout de planilha não reconhecido — não foi possível localizar: ' +
+      faltando.map(f => '"' + (LABEL[f] || f) + '"').join(', ') + '. ' +
+      'Colunas encontradas no arquivo: ' + headers.slice(0, 12).join(', ') +
+      (headers.length > 12 ? ' …' : '') + '.'
+    );
+    hideStatus();
+    return;
+  }
 
   const iniRefEl = document.getElementById('semanaIni');
   const fimRefEl = document.getElementById('semanaFim');
@@ -1251,6 +1391,11 @@ function processWorkbook(wb, name) {
       weekDetEl.style.display = 'none';
     }
   }
+
+  // ── Detecta se esta exportação traz mês/dia invertidos ────────
+  const DATE_FIELDS = ['data_solicitacao','previsao_implantacao_inicio','previsao_implantacao_fim'];
+  const dateKeys = DATE_FIELDS.map(resolve).filter(Boolean);
+  const swapInfo = detectDateSwap(raw, dateKeys);
 
   // ── Aplica escala automática pela data de início antes de ler os inputs ──
   applyScheduleForWeek(iniRefEl ? iniRefEl.value : '');
@@ -1287,6 +1432,23 @@ function processWorkbook(wb, name) {
     SOURCE_FIELDS.forEach(k => {
       const rk = resolve(k); mid[k] = rk ? rr[rk] : '';
     });
+
+    // Grade de GMs: a categoria vem espalhada em tooltip_img_1..10
+    // (um ícone por categoria). Consolida em "Cat1 + Cat2".
+    if (!String(mid['categoria'] || '').trim()) {
+      const cats = [];
+      for (let n = 1; n <= 10; n++) {
+        const tk = keyMap[normKey('tooltip_img_' + n)];
+        if (!tk) continue;
+        const cv = String(rr[tk] || '').trim();
+        if (cv && cv.toLowerCase() !== 'nan' && !cats.includes(cv)) cats.push(cv);
+      }
+      if (cats.length) mid['categoria'] = cats.join(' + ');
+    }
+
+    // Sem coluna de descrição, o assunto é a única fonte textual
+    // disponível para o motor de responsáveis.
+    if (!String(mid['descricao'] || '').trim()) mid['_textoFallback'] = mid['assunto'];
 
     // Pre-compute approval — needs mid fully populated first
     const preAprov = computePreAprovacao(mid);
@@ -1326,7 +1488,7 @@ function processWorkbook(wb, name) {
       else if (col.src === '_pre_aprovacao')  { val = obsText; entry['_pa_meta'] = preAprov; }
       else                                    val = mid[col.src] ?? '';
 
-      if (col.src === 'n_mudanca') val = String(val).trim().replace(/^gm/i,'');
+      if (col.src === 'n_mudanca') val = String(val).trim().replace(/^gm[\s:.\-]*/i,'').trim();
       if (['data_solicitacao','previsao_implantacao_inicio','previsao_implantacao_fim'].includes(col.src)) val = fmtDate(val);
 
       entry[col.out] = (val === null || val === undefined) ? '' : val;
