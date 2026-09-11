@@ -313,7 +313,7 @@
     <div class="drop-title">Arraste a planilha de GMs aqui</div>
     <div class="drop-sub">Formatos: .xlsx · .xls · .csv</div>
     <button class="btn-upload" onclick="document.getElementById('fileInput').click()">📁 Selecionar arquivo</button>
-    <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+    <input type="file" id="fileInput" accept=".xml,.xlsx,.xls,.csv">
   </div>
 
   <div class="dropzone" id="dropzoneResp" style="margin-top:14px;padding:28px 24px;">
@@ -494,92 +494,210 @@ const TEAM_COLORS = {
   'Segurança':'#ef4444','OT':'#f97316','Banco':'#84cc16','—':'#475569',
 };
 
-function respFromSistema(raw) {
-  const t = new Set();
-  const s = String(raw||'').toLowerCase();
-  if (!s || s==='nan') return t;
+/**
+ * Interpreta o campo "Sistemas" do SIGMD, que vem no formato
+ *   "Principal: SIAGO - 14.000.0025 (Aplicação Cliente/Servidor),
+ *    Afetado: APIPRIO - 05.600.0004 (Aplicação Web)"
+ * Devolve [{ papel, nome, codigo, tipo }] — lista vazia quando o
+ * campo está em formato livre.
+ */
+function parseSistemas(raw) {
+  const s = String(raw||'').trim();
+  if (!s || s.toLowerCase() === 'nan') return [];
+  const out = [];
+  for (const parte of s.split(/\r?\n|,(?=\s*(?:Principal|Afetado)\s*:)/i)) {
+    const txt = parte.trim().replace(/,$/, '');
+    if (!txt) continue;
+    const m = txt.match(/^(Principal|Afetado)\s*:\s*(.+?)\s*(?:\(([^)]*)\))?$/i);
+    if (!m) continue;
+    const corpo = m[2].trim();
+    const cm = corpo.match(/^(.*?)\s+-\s+([\d.]+)$/);
+    out.push({
+      papel:  m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(),
+      nome:   (cm ? cm[1] : corpo).trim(),
+      codigo: cm ? cm[2] : '',
+      tipo:   (m[3] || '').trim(),
+    });
+  }
+  return out;
+}
 
-  if (/\bbi\b/.test(s))                                              t.add('BI');
-  if (/sofarfat/.test(s))                                           { t.add('Aplicação'); t.add('Transferência'); }
-  if (/api atendimento|site reenergisa|aplicação web|aplicacao web/.test(s)) t.add('Aplicação');
-  if (/web service/.test(s))                                         t.add('Aplicação');
-  if (/serviço do windows/.test(s) && !/sofarfat/.test(s))          t.add('Transferência');
-  if (/aplicação cliente\/servidor|aplicacao cliente\/servidor/.test(s)) t.add('Transferência');
-  if (/aplicativos de terceiros\/outros/.test(s) && !t.has('BI'))   t.add('Sist.Terceiros');
+// Processos envolvidos declarados na GM → time responsável.
+// É o sinal mais confiável: vem preenchido pelo próprio solicitante,
+// em vez de inferido do tipo de sistema.
+const PROCESSO_TEAMS = [
+  [/transf\.?\s*vers|transfer[eê]ncia de vers/i, 'Transferência', 'Transf. Versão'],
+  [/script\s*bd|script de banco/i,                'Banco',         'Script BD'],
+  [/citrix/i,                                     'Citrix',        'Citrix'],
+  [/devops|pipeline/i,                            'Aplicação',     'DEVOPS'],
+];
+
+function respFromProcessos(raw) {
+  const found = [];
+  const s = String(raw||'');
+  if (!s || s.toLowerCase() === 'nan') return found;
+  for (const [re, team, label] of PROCESSO_TEAMS) {
+    if (re.test(s)) found.push([team, 'processo "' + label + '"']);
+  }
+  return found;
+}
+
+/**
+ * @param {string} raw   conteúdo do campo Sistemas
+ * @param {boolean} temProcessos  a GM declara processos envolvidos?
+ *   Em caso afirmativo, Transferência não é mais inferida pelo tipo de
+ *   sistema — o campo "Processos envolvidos" já responde isso e evita
+ *   marcar como transferência uma GM que é só deploy.
+ */
+function respFromSistema(raw, temProcessos) {
+  const found = [];
+  const s = String(raw||'').toLowerCase();
+  if (!s || s==='nan') return found;
+
+  const itens = parseSistemas(raw);
+  const rotulo = itens.length
+    ? 'sistema ' + itens.map(i => i.nome).slice(0,3).join(', ')
+    : 'campo Sistemas';
+
+  let temBI = false;
+  if (/\bbi\b/.test(s))                                            { found.push(['BI', rotulo]); temBI = true; }
+  if (/sofarfat/.test(s))                                           { found.push(['Aplicação','sistema SOFARFAT']); found.push(['Transferência','sistema SOFARFAT']); }
+  if (/api atendimento|site reenergisa|aplicação web|aplicacao web/.test(s)) found.push(['Aplicação', rotulo]);
+  if (/web service/.test(s))                                         found.push(['Aplicação', rotulo]);
+  // Cliente/servidor e serviço do Windows são sistemas mantidos pelo time
+  // de Aplicação; a distribuição do pacote é que cabe à Transferência —
+  // e essa parte só é inferida quando a GM não declara seus processos.
+  if (/serviço do windows/.test(s) && !/sofarfat/.test(s)) {
+    found.push(['Aplicação','tipo "Serviço do Windows"']);
+    if (!temProcessos) found.push(['Transferência','tipo "Serviço do Windows"']);
+  }
+  if (/aplicação cliente\/servidor|aplicacao cliente\/servidor/.test(s)) {
+    found.push(['Aplicação','tipo "Aplicação Cliente/Servidor"']);
+    if (!temProcessos) found.push(['Transferência','tipo "Aplicação Cliente/Servidor"']);
+  }
+  if (/aplicativos de terceiros\/outros/.test(s) && !temBI)          found.push(['Sist.Terceiros', rotulo]);
 
   // ── Special systems ──────────────────────────────────────────────
-  if (/rm totvs/.test(s))        { t.add('Aplicação'); t.add('Citrix'); t.add('Banco'); }
-  if (/\bsgm\b/.test(s))         { t.add('Aplicação'); t.add('Citrix'); t.add('Banco'); t.add('Teccom'); }
+  if (/rm totvs/.test(s))  ['Aplicação','Citrix','Banco'].forEach(t => found.push([t,'sistema RM TOTVS']));
+  if (/\bsgm\b/.test(s))   ['Aplicação','Citrix','Banco','Teccom'].forEach(t => found.push([t,'sistema SGM']));
 
-  return t;
+  return found;
 }
+
+// O SIGMD prefixa o agrupamento com um código ("25 - Ajustes Ambientes Cloud").
+const AGRUPAMENTO_RULES = [
+  [/físicas.*telecom|telecom.*físicas|testes de contingência|configurações lógicas.*telecom/, 'Redes'],
+  [/ajustes ambientes cloud/,                                   'Cloud'],
+  [/ajustes ambientes físicos|hw.*virtualiz|virtualiz.*backup/, 'Infra'],
+  [/ajustes de configurações de sw e aplicações|ambiente call center/, 'Aplicação'],
+  [/ajustes ambientes de segurança|atualização de patchs/,      'Segurança'],
+  [/ajustes ambientes ot e adms/,                               'OT'],
+  [/ajustes de configurações de banco de dados/,                'Banco'],
+];
 
 function respFromAgrupamento(raw) {
-  const t = new Set();
+  const found = [];
   const s = String(raw||'').toLowerCase().trim();
-  if (!s || s==='nan') return t;
-
-  const rules = [
-    [/físicas.*telecom|telecom.*físicas|testes de contingência|configurações lógicas.*telecom/, 'Redes'],
-    [/ajustes ambientes cloud/,                                   'Cloud'],
-    [/ajustes ambientes físicos|hw.*virtualiz|virtualiz.*backup/, 'Infra'],
-    [/ajustes de configurações de sw e aplicações|ambiente call center/, 'Aplicação'],
-    [/ajustes ambientes de segurança|atualização de patchs/,      'Segurança'],
-    [/ajustes ambientes ot e adms/,                               'OT'],
-    [/ajustes de configurações de banco de dados/,                'Banco'],
-  ];
-  for (const [re, team] of rules) if (re.test(s)) t.add(team);
-  return t;
+  if (!s || s==='nan') return found;
+  // Rótulo sem o código numérico, para a explicação ficar legível
+  const rotulo = 'agrupamento "' + String(raw).trim().replace(/^\d+\s*-\s*/,'') + '"';
+  for (const [re, team] of AGRUPAMENTO_RULES) if (re.test(s)) found.push([team, rotulo]);
+  return found;
 }
 
-function respFromDescricao(raw, existing) {
-  const t = new Set();
-  const s = String(raw||'').toLowerCase();
-  if (!s || s==='nan') return t;
-
-  if (/sobreaviso/.test(s) && !existing.has('Sobreaviso'))              t.add('Transferência');
-  if (/tabela|procedure|\bproc\b|etl|dw[a-z]|\bbanco\b|schema|trigger|\bview\b/.test(s) && !existing.has('Banco')) t.add('Banco');
-  if (/switch|roteador|fibra|telecom|rede\b|vlan|\bacl\b/.test(s) && !existing.has('Redes'))                       t.add('Redes');
-  if (/vulnerabilidade|firewall|certificado ssl/.test(s) && !existing.has('Segurança'))                            t.add('Segurança');
-  if (existing.size === 0 && t.size === 0 &&
-      /\baplicação\b|\brotina\b|\bserviço\b|\bapi\b|\bsistema\b/.test(s)) t.add('Aplicação');
-  return t;
-}
-
-// Categoria → time. Usado pela grade de GMs, onde não existem as colunas
-// "Sistemas" e "Agrupamento" e a categoria é a única classificação formal.
-const CATEGORIA_TEAMS = [
-  [/telefonia|redes/,            'Redes'],
-  [/banco de dados/,             'Banco'],
-  [/citrix/,                     'Citrix'],
-  [/infraestrutura/,             'Infra'],
-  [/sistema/,                    'Aplicação'],
-  [/seguran/,                    'Segurança'],
-  [/cloud/,                      'Cloud'],
+// Categoria do SIGMD. Vem numerada no XML ("8 - SISTEMA") e por extenso
+// na grade de GMs ("Telefonia e Redes"); ambos os formatos são aceitos.
+const CATEGORIA_RULES = [
+  [/telecom|telefonia|redes/,        ['Redes']],
+  [/banco de dados/,                 ['Banco']],
+  [/citrix/,                         ['Citrix']],
+  [/seguran/,                        ['Segurança']],
+  [/cloud/,                          ['Cloud']],
+  [/infraestrutura/,                 ['Infra']],
+  [/sistema/,                        ['Aplicação']],
 ];
 
 function respFromCategoria(raw) {
-  const t = new Set();
+  const found = [];
   const s = String(raw||'').toLowerCase().trim();
-  if (!s || s === 'nan') return t;
-  for (const [re, team] of CATEGORIA_TEAMS) if (re.test(s)) t.add(team);
-  return t;
+  if (!s || s === 'nan') return found;
+  const rotulo = 'categoria "' + String(raw).trim().replace(/^\d+\s*-\s*/,'') + '"';
+  // "6 - SISTEMA (INFRAESTRUTURA)" casa com duas regras, e é isso mesmo:
+  // a GM envolve os dois times.
+  for (const [re, teams] of CATEGORIA_RULES) {
+    if (re.test(s)) teams.forEach(t => found.push([t, rotulo]));
+  }
+  return found;
+}
+
+function respFromDescricao(raw, existing) {
+  const found = [];
+  const s = String(raw||'').toLowerCase();
+  if (!s || s==='nan') return found;
+  const add = (t, termo) => { if (!existing.has(t)) found.push([t, 'texto menciona ' + termo]); };
+
+  if (/sobreaviso/.test(s))                                                                 add('Transferência','sobreaviso');
+  if (/\btabelas?\b|\bprocedure|\bproc\b|\betl\b|\bdw\b|\bdatawarehouse\b|\bbanco de dados\b|\bschema\b|\btrigger\b|\bview\b/.test(s)) add('Banco','objeto de banco de dados');
+  if (/switch|roteador|fibra|telecom|rede\b|vlan|\bacl\b/.test(s))                          add('Redes','equipamento de rede');
+  if (/vulnerabilidade|firewall|certificado ssl/.test(s))                                    add('Segurança','tema de segurança');
+  if (existing.size === 0 && found.length === 0 &&
+      /\baplicação\b|\brotina\b|\bserviço\b|\bapi\b|\bsistema\b/.test(s)) found.push(['Aplicação','texto menciona aplicação/serviço']);
+  return found;
+}
+
+/**
+ * MOTOR DE RESPONSÁVEIS
+ *
+ * Combina os sinais da GM em ordem decrescente de confiança e registra
+ * o motivo de cada time atribuído, para que a classificação seja
+ * auditável na interface em vez de uma caixa-preta.
+ *
+ *   1. Processos envolvidos — declarados na própria GM
+ *   2. Sistemas             — quando a GM é de sistema/aplicação
+ *   3. Agrupamento          — quando a GM é de infra/telecom/segurança
+ *   4. Categoria            — classificação formal, sempre preenchida
+ *   5. Texto livre          — descrição, ou assunto na falta dela
+ *
+ * Sistemas e Agrupamento são mutuamente exclusivos no SIGMD, então a
+ * categoria só entra como reforço quando nenhum dos dois classificou.
+ */
+function computeResponsavelDetalhado(row) {
+  const fontes = new Map();  // time → [motivos]
+  const add = ([time, motivo]) => {
+    if (!fontes.has(time)) fontes.set(time, []);
+    const lista = fontes.get(time);
+    if (motivo && !lista.includes(motivo)) lista.push(motivo);
+  };
+
+  const processos    = String(row['processos_envolvidos'] || '').trim();
+  const temProcessos = !!processos && processos.toLowerCase() !== 'nan';
+
+  respFromProcessos(processos).forEach(add);
+  respFromSistema(row['sistemas'], temProcessos).forEach(add);
+  respFromAgrupamento(row['agrupamento']).forEach(add);
+
+  // Os campos acima são estruturados e preenchidos pelo solicitante.
+  // Categoria e texto livre só entram quando nenhum deles classificou:
+  // como reforço, palavras soltas na descrição geram falsos positivos
+  // (um teste de links "SDWAN" não é uma GM de banco de dados).
+  if (fontes.size === 0) respFromCategoria(row['categoria']).forEach(add);
+  if (fontes.size === 0) {
+    const texto = String(row['descricao']||'').trim() || String(row['_textoFallback']||'');
+    respFromDescricao(texto, new Set()).forEach(add);
+  }
+
+  const ordered = TEAM_ORDER.filter(t => fontes.has(t));
+  [...fontes.keys()].filter(t => !TEAM_ORDER.includes(t)).sort().forEach(t => ordered.push(t));
+
+  return {
+    times:  ordered,
+    fontes: ordered.map(t => ({ time: t, motivos: fontes.get(t) })),
+    texto:  ordered.length ? ordered.join(' + ') : '—',
+  };
 }
 
 function computeResponsavel(row) {
-  const t1 = respFromSistema(row['sistemas']);
-  const t2 = respFromAgrupamento(row['agrupamento']);
-  const sf  = new Set([...t1, ...t2]);
-  // Sem sistemas/agrupamento, a categoria assume o papel de classificação.
-  if (sf.size === 0) respFromCategoria(row['categoria']).forEach(t => sf.add(t));
-  // Idem para o texto livre: descrição quando existe, senão o assunto.
-  const texto = String(row['descricao']||'').trim() || String(row['_textoFallback']||'');
-  const t3  = respFromDescricao(texto, sf);
-  const all = new Set([...sf, ...t3]);
-  if (all.size === 0) return '—';
-  const ordered = TEAM_ORDER.filter(t => all.has(t));
-  [...all].filter(t => !TEAM_ORDER.includes(t)).sort().forEach(t => ordered.push(t));
-  return ordered.join(' + ');
+  return computeResponsavelDetalhado(row).texto;
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1294,7 +1412,7 @@ const normKey = k => String(k||'').toLowerCase()
 // ═══════════════════════════════════════════════════════════
 const COLUMN_ALIASES = {
   n_mudanca:                   ['numslc_mud','numero_gm','num_gm','numero_da_mudanca','num_mudanca'],
-  assunto:                     ['dscast','assunto_da_mudanca','titulo'],
+  assunto:                     ['solicitacao_mudanca_assunto','dscast','assunto_da_mudanca','titulo'],
   descricao:                   ['dscmud','dscdet','descricao_da_mudanca','detalhamento'],
   solicitante:                 ['sglusu_slc','login_solicitante','usuario_solicitante'],
   responsavel_tecnico:         ['sglusu_res','sglusu_tec','login_responsavel'],
@@ -1335,21 +1453,29 @@ function buildResolver(headers) {
 // STATE
 // ═══════════════════════════════════════════════════════════════════
 let processedRows = [], fileName = '';
-let _lastWorkbook = null;   // workbook guardado para reprocessamento
+let _lastRaw = null;        // linhas cruas guardadas para reprocessamento
 let _activeFilter = null;   // filtro de responsável ativo na tabela
 
 // ═══════════════════════════════════════════════════════════════════
 // MAIN PROCESSOR
 // ═══════════════════════════════════════════════════════════════════
 function processWorkbook(wb, name) {
-  _lastWorkbook = wb;
+  const ws  = wb.Sheets[wb.SheetNames[0]];
+  const raw = XLSX.utils.sheet_to_json(ws, { defval:'', raw:true, cellDates:true });
+  processRows(raw, name);
+}
+
+/**
+ * Ponto único de processamento: recebe as linhas já normalizadas em
+ * objetos { coluna: valor }, venham elas de planilha ou de XML.
+ */
+function processRows(raw, name) {
+  _lastRaw = raw;
   _activeFilter = null;
   fileName = name;
   clearError();
 
-  const ws  = wb.Sheets[wb.SheetNames[0]];
-  const raw = XLSX.utils.sheet_to_json(ws, { defval:'', raw:true, cellDates:true });
-  if (!raw || raw.length === 0) { showError('Planilha vazia ou sem dados.'); hideStatus(); return; }
+  if (!raw || raw.length === 0) { showError('Arquivo vazio ou sem registros.'); hideStatus(); return; }
 
   // ── Lê semana de referência e define correção de mês ──────────
   // Cabeçalhos: varre algumas linhas porque colunas totalmente vazias
@@ -1417,7 +1543,8 @@ function processWorkbook(wb, name) {
   const SOURCE_FIELDS = ['sistemas','agrupamento','descricao','n_mudanca','assunto','solicitante',
     'responsavel_tecnico','contato_responsavel_tecnico','data_solicitacao',
     'previsao_implantacao_inicio','previsao_implantacao_fim','situacao','categoria','demandas',
-    'duracao_prevista','prioridade','responsavel_por_execucao'];
+    'duracao_prevista','prioridade','responsavel_por_execucao',
+    'processos_envolvidos','lideranca','resultado','tipo_grupo_gestao'];
 
   let cancelled = 0;
   const rows = [];
@@ -1482,7 +1609,9 @@ function processWorkbook(wb, name) {
       let val;
       if      (col.src === '_responsavel') {
         // SITRE será aplicado depois do enriquecimento (usa o Responsável final).
-        val = computeResponsavel(mid);
+        const det = computeResponsavelDetalhado(mid);
+        entry['_respFontes'] = det.fontes;
+        val = det.texto;
       }
       else if (col.src === '_duracao')        val = computeDuracao(mid['previsao_implantacao_inicio'], mid['previsao_implantacao_fim']);
       else if (col.src === '_pre_aprovacao')  { val = obsText; entry['_pa_meta'] = preAprov; }
@@ -2020,7 +2149,7 @@ function downloadResult() {
 
   const today = new Date().toLocaleDateString('pt-BR').replace(/\//g, '-');
   XLSX.writeFile(wb,
-    fileName.replace(/\.(xlsx|xls|csv)$/i, '') + `_PROCESSADO_${today}.xlsx`,
+    fileName.replace(/\.(xlsx|xls|csv|xml)$/i, '') + `_PROCESSADO_${today}.xlsx`,
     { bookSST: false, cellStyles: true }
   );
 }
@@ -2102,7 +2231,7 @@ function downloadWord() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   const todayFile = new Date().toLocaleDateString('pt-BR').replace(/\//g,'-');
-  a.download = fileName.replace(/\.(xlsx|xls|csv)$/i,'')+'_ATA_'+todayFile+'.doc';
+  a.download = fileName.replace(/\.(xlsx|xls|csv|xml)$/i,'')+'_ATA_'+todayFile+'.doc';
   document.body.appendChild(a); a.click();
   document.body.removeChild(a); URL.revokeObjectURL(a.href);
 }
@@ -2118,7 +2247,7 @@ function showError(m)  { const e=document.getElementById('errorBox'); e.textCont
 function clearError()  { document.getElementById('errorBox').classList.remove('show'); }
 
 function resetApp() {
-  processedRows=[]; fileName=''; _lastWorkbook=null; _activeFilter=null;
+  processedRows=[]; fileName=''; _lastRaw=null; _activeFilter=null;
   ['statsGrid','chartSection','respSection','paBanner','previewSection','actions','emailPanel']
     .forEach(id=>document.getElementById(id).classList.remove('show'));
   document.getElementById('fileInput').value='';
@@ -2128,11 +2257,11 @@ function resetApp() {
 }
 
 function reprocessar() {
-  if (!_lastWorkbook) { showStatus('⚠️ Nenhum arquivo carregado ainda.', false); return; }
+  if (!_lastRaw) { showStatus('⚠️ Nenhum arquivo carregado ainda.', false); return; }
   const btn = document.getElementById('btnReprocess');
   btn.classList.add('btn-reprocessing');
   setTimeout(() => btn.classList.remove('btn-reprocessing'), 1100);
-  processWorkbook(_lastWorkbook, fileName);
+  processRows(_lastRaw, fileName);
 }
 
 
@@ -2196,7 +2325,7 @@ function handleRespFile(file) {
       if (el) el.innerHTML = '✅ <b>' + count + '</b> responsáveis carregados de <i>' + file.name + '</i>. ' +
         (processedRows.length ? '<a href="#" onclick="reprocessar();return false;" style="color:var(--accent);">Reprocessar GMs ↻</a>' : 'Carregue as GMs para aplicar.');
       // Re-render preview if already processed
-      if (processedRows.length && _lastWorkbook) {
+      if (processedRows.length && _lastRaw) {
         reprocessar();
       }
     } catch(err) {
@@ -2224,6 +2353,51 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
+// ═══════════════════════════════════════════════════════════
+// LEITURA DE XML (exportação SIGMD)
+// O SIGMD grava o XML em UTF-16LE com BOM e uma declaração
+// encoding="UTF-16LE", que o DOMParser rejeita ao receber string.
+// ═══════════════════════════════════════════════════════════
+
+/** Decodifica o arquivo respeitando o BOM (UTF-16LE/BE ou UTF-8). */
+function decodeTextBuffer(buffer) {
+  const b = new Uint8Array(buffer);
+  if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b.subarray(2));
+  if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b.subarray(2));
+  if (b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) return new TextDecoder('utf-8').decode(b.subarray(3));
+  // Sem BOM: UTF-16LE deixa a maioria dos bytes ímpares zerados
+  let zeros = 0;
+  const n = Math.min(b.length, 512);
+  for (let i = 1; i < n; i += 2) if (b[i] === 0) zeros++;
+  if (zeros > n / 4) return new TextDecoder('utf-16le').decode(b);
+  return new TextDecoder('utf-8').decode(b);
+}
+
+/** Converte o XML de GMs em linhas { campo: valor }. */
+function parseGmsXml(text) {
+  // A declaração de encoding é removida: o texto já chega decodificado.
+  const clean = text.replace(/^\uFEFF/, '').replace(/<\?xml[^>]*\?>/i, '').trim();
+  const doc = new DOMParser().parseFromString(clean, 'application/xml');
+  const perr = doc.getElementsByTagName('parsererror')[0];
+  if (perr) throw new Error('XML inválido — ' + perr.textContent.trim().split('\n')[0]);
+
+  const root = doc.documentElement;
+  if (!root) throw new Error('XML sem elemento raiz.');
+
+  const rows = [];
+  for (const rowEl of Array.from(root.children)) {
+    const o = {};
+    for (const f of Array.from(rowEl.children)) {
+      // Campos repetidos são concatenados em vez de sobrescritos
+      const v = (f.textContent || '').trim();
+      o[f.tagName] = o[f.tagName] ? (o[f.tagName] + ', ' + v) : v;
+    }
+    if (Object.keys(o).length) rows.push(o);
+  }
+  if (!rows.length) throw new Error('Nenhum registro encontrado no XML.');
+  return rows;
+}
+
 function handleFile(file) {
   showStatus('Lendo arquivo…');
   ['statsGrid','chartSection','respSection','paBanner','previewSection','actions','emailPanel']
@@ -2232,10 +2406,16 @@ function handleFile(file) {
   const reader = new FileReader();
   reader.onload = e => {
     try {
-      processWorkbook(
-        XLSX.read(new Uint8Array(e.target.result), {type:'array',raw:true}),
-        file.name
-      );
+      const buf   = e.target.result;
+      const bytes = new Uint8Array(buf);
+      // Detecta XML pela extensão ou pelo próprio conteúdo (após o BOM)
+      const isXml = /\.xml$/i.test(file.name) ||
+                    decodeTextBuffer(buf.slice(0, 64)).trimStart().startsWith('<');
+      if (isXml) {
+        processRows(parseGmsXml(decodeTextBuffer(buf)), file.name);
+      } else {
+        processWorkbook(XLSX.read(bytes, {type:'array',raw:true}), file.name);
+      }
     } catch(err) { showError('Erro ao ler o arquivo: '+err.message); hideStatus(); }
   };
   reader.readAsArrayBuffer(file);
